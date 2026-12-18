@@ -56,8 +56,24 @@
     <p class="net"><span data-i18n="netLabel">Peticiones de red desde que cargó la página:</span> <strong id="netCount">0</strong> · <span data-i18n="blockedLabel">intentos bloqueados:</span> <strong id="blockedCount">0</strong></p>
   </section>
 
+  <section class="card" id="profile">
+    <h2 data-i18n="profileTitle">1. ¿Para quién es la copia?</h2>
+    <p class="help" data-i18n="profileHelp">Cada destinatario necesita datos distintos. Al elegir uno se ajustan el color y la marca de agua, y verás qué conviene tachar.</p>
+    <div class="tabs profiles" role="radiogroup" aria-labelledby="profile">
+      <button type="button" class="tab" role="radio" id="profile-bank" aria-checked="false">Banco o entidad regulada</button>
+      <button type="button" class="tab" role="radio" id="profile-hotel" aria-checked="false">Hotel o alquiler de coche</button>
+      <button type="button" class="tab" role="radio" id="profile-other" aria-checked="false">Alquiler, trabajo u otra empresa</button>
+      <button type="button" class="tab" role="radio" id="profile-custom" aria-checked="true">Personalizado</button>
+    </div>
+    <p class="profile-note" id="profile-note">Elige tú qué tachar y cómo es la marca de agua.</p>
+    <div class="profile-lists">
+      <div><h3 id="profile-cover-title" data-i18n="coverTitle">Tacha</h3><ul id="profile-cover"></ul></div>
+      <div><h3 id="profile-keep-title" data-i18n="keepTitle" hidden>Deja visible</h3><ul id="profile-keep" hidden></ul></div>
+    </div>
+  </section>
+
   <section class="card">
-    <h2 data-i18n="step1">1. Carga las fotos</h2>
+    <h2 data-i18n="step1">2. Carga las fotos</h2>
     <div class="drops">
       <label class="drop" id="drop-front">
         <input type="file" id="file-front" accept="image/*,.heic,.heif">
@@ -74,16 +90,11 @@
   </section>
 
   <section class="card" id="editor" hidden>
-    <h2 data-i18n="step2">2. Tacha los datos que no hacen falta</h2>
+    <h2 data-i18n="step2">3. Tacha los datos que no hacen falta</h2>
     <p class="help" data-i18n="drawHelp">La foto se endereza sola al cargarla; puedes ajustarlo con el control. Después, arrastra sobre la imagen para dibujar un rectángulo negro.</p>
-    <details class="tips">
+    <details class="tips" id="tips-list-title">
       <summary data-i18n="tipsTitle">¿Qué conviene tachar?</summary>
-      <ul>
-        <li data-i18n="tip1">El CAN: 6 dígitos abajo a la derecha del anverso. Permite leer el chip por NFC.</li>
-        <li data-i18n="tip2">El número de soporte (anverso). También aparece en la primera línea de la zona de lectura mecánica del reverso.</li>
-        <li data-i18n="tip3">El número de equipo (reverso).</li>
-        <li data-i18n="tip4">La zona de lectura mecánica repite número, nombre y fecha de nacimiento. Tácharla puede hacer que el destinatario rechace la copia: decide según lo que te pidan.</li>
-      </ul>
+      <ul id="tips-list"></ul>
     </details>
     <div class="toolbar">
       <div class="tabs" role="tablist">
@@ -103,7 +114,7 @@
   </section>
 
   <section class="card" id="mark" hidden>
-    <h2 data-i18n="step3">3. Marca de agua</h2>
+    <h2 data-i18n="step3">4. Marca de agua</h2>
     <div class="grid">
       <label><span data-i18n="purpose">Finalidad</span><input type="text" id="wm-purpose" maxlength="60"></label>
       <label><span data-i18n="recipient">Destinatario</span><input type="text" id="wm-recipient" maxlength="60" data-i18n-ph="recipientPh"></label>
@@ -115,7 +126,7 @@
   </section>
 
   <section class="card" id="export" hidden>
-    <h2 data-i18n="step4">4. Descarga</h2>
+    <h2 data-i18n="step4">5. Descarga</h2>
     <div class="tools">
       <button type="button" class="btn primary" id="dl-pdf" data-i18n="dlPdf">Descargar PDF (las dos caras)</button>
       <button type="button" class="btn" id="dl-front" data-i18n="dlFront">JPG anverso</button>

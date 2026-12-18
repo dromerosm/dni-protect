@@ -175,3 +175,31 @@ test('search engines may index the page, but not the offline copy', async ({ pag
   expect(await (await request.get('/robots.txt')).text()).toContain('Disallow: /proteger-dni');
   expect(await (await request.get('/sitemap.xml')).text()).toContain('<loc>https://dni-protect.crafted4ai.com/</loc>');
 });
+
+test('recipient profiles set colour, watermark and what to cover', async ({ page }) => {
+  const requests = trackRequests(page);
+  await page.goto('/');
+  await expect(page.locator('#profile-custom')).toHaveAttribute('aria-checked', 'true');
+  await load(page, 'front', 0);
+  await page.locator('#profile-bank').click();
+  await expect(page.locator('#profile-bank')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.locator('#gray')).not.toBeChecked();
+  await expect(page.locator('#wm-purpose')).toHaveValue('SOLO PARA IDENTIFICACIÓN');
+  await expect(page.locator('#wm-opacity')).toHaveValue('20');
+  await expect(page.locator('#profile-cover li')).toHaveCount(1);
+  await expect(page.locator('#tips-list li')).toHaveCount(1);
+  await page.locator('#profile-hotel').click();
+  await expect(page.locator('#gray')).toBeChecked();
+  await expect(page.locator('#wm-purpose')).toHaveValue('SOLO PARA REGISTRO DE VIAJEROS');
+  await expect(page.locator('#profile-keep')).toContainText('número de soporte');
+  await page.locator('#lang').click();
+  await expect(page.locator('#wm-purpose')).toHaveValue('FOR GUEST REGISTRATION ONLY');
+  await expect(page.locator('#profile-hotel')).toHaveText('Hotel or car rental');
+  await page.locator('#wm-purpose').fill('ONLY FOR ACME');
+  await page.locator('#lang').click();
+  await expect(page.locator('#wm-purpose')).toHaveValue('ONLY FOR ACME');
+  await page.locator('#profile-custom').click();
+  await expect(page.locator('#profile-keep')).toBeHidden();
+  await expect(page.locator('#wm-purpose')).toHaveValue('SOLO PARA VALIDACIÓN');
+  expect(requests).toEqual([new URL('/', page.url()).href]);
+});
