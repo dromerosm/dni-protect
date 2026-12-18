@@ -64,9 +64,9 @@ for (const policy of [meta && meta[1], (headers.match(/Content-Security-Policy: 
   check(!/unsafe-inline|'unsafe-eval'|unsafe-hashes|\*/.test(policy), 'CSP has a wildcard, unsafe-inline, unsafe-eval or unsafe-hashes');
 }
 check(headers.includes("frame-ancestors 'none'"), "_headers lacks frame-ancestors 'none'");
-// Sandbox without allow-same-origin: opaque origin, so no cookies or storage.
-const sandbox = (headers.match(/Content-Security-Policy: .*; sandbox ([^;\n]+)/) || [])[1];
-check(sandbox === 'allow-scripts allow-downloads', `CSP header sandbox must be exactly "allow-scripts allow-downloads", got "${sandbox}"`);
+// A CSP sandbox gives the page an opaque origin and breaks download file names
+// (blob:null/... URLs); keep it out.
+check(!/Content-Security-Policy: [^\n]*\bsandbox\b/.test(headers), 'CSP header must not sandbox the page: downloads lose their file name');
 
 // 5. Hosting runs no code: assets only, no Worker script, no bindings.
 const cfg = wrangler.replace(/^\s*\/\/.*$/gm, '');

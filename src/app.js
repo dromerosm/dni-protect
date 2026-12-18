@@ -50,8 +50,6 @@ const I18N = {
     exportHelp: 'El resultado se genera de nuevo a partir de los píxeles: lo tachado no se puede recuperar y no lleva metadatos de la foto original (EXIF, GPS).',
     repo: 'Código fuente y auditoría en GitHub',
     howLink: 'Cómo funciona',
-    isolated: 'activo: origen opaco (sandbox), sin cookies ni almacenamiento',
-    notIsolated: 'sin sandbox (copia local o servidor sin cabeceras); la protección depende del código y de la CSP',
     footer: 'Sin servidor, sin cookies, sin analítica. Puedes comprobarlo en las herramientas de desarrollo del navegador, pestaña Red.',
     credits: 'Las fotos HEIC se decodifican con libheif (LGPL-3.0), incluida sin cambios a partir de libheif-js:',
     errPdf: 'Por ahora solo se aceptan imágenes (JPG, PNG, WebP o HEIC). Si tienes un PDF, haz una captura o expórtalo como imagen.',
@@ -103,8 +101,6 @@ const I18N = {
     exportHelp: 'The output is rebuilt from the pixels: covered areas cannot be recovered and the original photo metadata (EXIF, GPS) is gone.',
     repo: 'Source code and audit on GitHub',
     howLink: 'How it works',
-    isolated: 'on: opaque origin (sandbox), no cookies or storage',
-    notIsolated: 'no sandbox (local copy or a server without headers); protection relies on the code and the CSP',
     footer: 'No server, no cookies, no analytics. You can check it in your browser developer tools, Network tab.',
     credits: 'HEIC photos are decoded with libheif (LGPL-3.0), included unchanged from libheif-js:',
     errPdf: 'Only images are accepted for now (JPG, PNG, WebP or HEIC). If you have a PDF, take a screenshot or export it as an image.',
@@ -146,10 +142,6 @@ function applyLang(first) {
   for (const el of document.querySelectorAll('[data-i18n-ph]')) el.placeholder = t(el.dataset.i18nPh);
   for (const el of document.querySelectorAll('[data-lang]')) el.hidden = el.dataset.lang !== lang;
   $('lang').textContent = t('langBtn');
-  // The CSP header puts the page in a sandbox: its origin is then the opaque
-  // "null", and the browser refuses cookies and every kind of storage.
-  const sandboxed = self.origin === 'null' && location.protocol !== 'file:';
-  for (const id of ['isolation-es', 'isolation-en']) $(id).textContent = t(sandboxed ? 'isolated' : 'notIsolated');
   for (const a of document.querySelectorAll('a[data-i18n="howLink"]')) a.hash = lang === 'es' ? 'como-funciona' : 'how-it-works';
   for (const key of ['front', 'back']) {
     const s = state.sides[key];
