@@ -114,7 +114,7 @@ const DETECT_SIDE = 1000; // detection runs on a copy with this longest side
 const V = Vision;
 
 const $ = (id) => document.getElementById(id);
-const state = { img: null, rgba: null, quad: null, flipped: false, info: '', manual: false, drag: null, sel: null, model: 'dni3', modelInfo: '' };
+const state = { img: null, rgba: null, quad: null, flipped: false, info: '', manual: false, drag: null, sel: null, model: 'dni3', side: 'front', modelInfo: '' };
 
 // ---------- geometry ----------
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -294,7 +294,7 @@ function orientationScore(flatRGBA, side, model = currentModel()) {
 // weakest box down. Glare (blown-out white) is left out of every mean. Edges come from a twice box-blurred copy, so the fine
 // security pattern and JPEG noise count less than letters. Self-contained
 // (no Vision, no globals) so the same code can be measured on any image.
-function modelFits(flat, layouts, side, detail = false) {
+function modelFits(flat, layouts, sides, detail = false) {
   const { w: W, h: H, data: d } = flat;
   let g = new Float32Array(W * H);
   for (let j = 0, i = 0; j < g.length; j += 1, i += 4) g[j] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
@@ -338,11 +338,19 @@ function modelFits(flat, layouts, side, detail = false) {
     return e === null || b > 0.8 ? null : e / (1 - b);
   };
   const all = clearMean(0, 0, 1, 1) + 1e-6;
-  const fits = Object.entries(layouts).map(([model, L]) => {
+  const fits = Object.entries(layouts).flatMap(([model, L]) => [].concat(sides).map((side) => {
     const fitOf = (turned) => {
       const r = [];
-      for (const [key, [bx, by, bw, bh]] of Object.entries(L[side])) {
+      const parts = [];
+      for (const [key, b] of Object.entries(L[side])) {
         if (key === 'photo') continue;          // a face is mostly smooth: it says nothing about text
+        // The MRZ has letters all the way across. As one big box it would
+        // also fit a front's busy lower half, so it is scored as six strips
+        // side by side, each of which must sit on text.
+        if (key === 'mrz') for (let k = 0; k < 6; k += 1) parts.push([`mrz${k}`, [b[0] + (b[2] * k) / 6, b[1], b[2] / 6, b[3]]]);
+        else parts.push([key, b]);
+      }
+      for (const [key, [bx, by, bw, bh]] of parts) {
         const box = turned ? [1 - bx - bw, 1 - by - bh, bw, bh] : [bx, by, bw, bh];
         // A box hidden by glare counts as neutral (the card's average), not as
         // missing: otherwise the model with the fewest visible boxes would win.
@@ -355,29 +363,40 @@ function modelFits(flat, layouts, side, detail = false) {
       return r[0] + r[Math.floor(r.length / 2)];
     };
     const boxes = [];
-    return { model, fit: Math.max(fitOf(false), fitOf(true)), ...(detail ? { boxes } : {}) };
-  });
+    return { model, side, fit: Math.max(fitOf(false), fitOf(true)), ...(detail ? { boxes } : {}) };
+  }));
   return fits.sort((a, b) => b.fit - a.fit);
 }
 
 const MODEL_NAMES = { dni2: 'DNIe 2.0', dni3: 'DNI 3.0', dni4: 'DNI 4.0' };
 const MODEL_MARGIN = 0.15;  // below this gap between the two best fits, say we're unsure
 
-// The model in use: the menu's choice, or the detected one on "Automático".
-const currentModel = () => ($('model').value === 'auto' ? state.model : $('model').value);
+const SIDE_NAMES = { front: 'anverso', back: 'reverso' };
 
-// On "Automático", pick the model that fits the current outline best.
-function chooseModel() {
+// The model and side in use: the menu's choice, or the detected one on "Automático".
+const currentModel = () => ($('model').value === 'auto' ? state.model : $('model').value);
+const currentSide = () => ($('side').value === 'auto' ? state.side : $('side').value);
+
+// For each menu on "Automático", pick what fits the current outline best:
+// every model x side pair is scored (only the fixed one when a menu is set).
+function chooseCard() {
   state.modelInfo = '';
-  if ($('model').value !== 'auto' || !state.quad) return;
+  const autoModel = $('model').value === 'auto';
+  const autoSide = $('side').value === 'auto';
+  if ((!autoModel && !autoSide) || !state.quad) return;
   const t = performance.now();
-  const fits = modelFits(flatten(state.rgba, state.quad), LAYOUTS, $('side').value);
-  const [best, next] = fits;
-  state.model = best.model;
+  const layouts = autoModel ? LAYOUTS : { [$('model').value]: LAYOUTS[$('model').value] };
+  const sides = autoSide ? ['front', 'back'] : [$('side').value];
+  const [best, next] = modelFits(flatten(state.rgba, state.quad), layouts, sides);
+  if (autoModel) state.model = best.model;
+  if (autoSide) state.side = best.side;
   const unsure = best.fit - next.fit < MODEL_MARGIN;
-  state.modelInfo = `model: ${MODEL_NAMES[best.model]} (fit ${best.fit.toFixed(2)}, next ${MODEL_NAMES[next.model]} ${next.fit.toFixed(2)}, ${(performance.now() - t).toFixed(0)} ms)`
-    + (unsure ? ' - unsure: check it, or pick the model by hand' : '');
-  $('model-auto').textContent = `Automático (${MODEL_NAMES[best.model]}${unsure ? '?' : ''})`;
+  const name = (f) => [autoModel && MODEL_NAMES[f.model], autoSide && SIDE_NAMES[f.side]].filter(Boolean).join(', ');
+  state.modelInfo = `card: ${name(best)} (fit ${best.fit.toFixed(2)}, next ${name(next)} ${next.fit.toFixed(2)}, ${(performance.now() - t).toFixed(0)} ms)`
+    + (unsure ? ' - unsure: check it, or pick it by hand' : '');
+  const q = unsure ? '?' : '';
+  if (autoModel) $('model-auto').textContent = `Automático (${MODEL_NAMES[best.model]}${q})`;
+  if (autoSide) $('side-auto').textContent = `Automático (${SIDE_NAMES[best.side]}${q})`;
 }
 
 // ---------- drawing ----------
@@ -397,7 +416,7 @@ function render() {
   const ctx = out.getContext('2d');
   ctx.drawImage(img, 0, 0);
   const lw = Math.max(2, out.width / 400);
-  const side = $('side').value;
+  const side = currentSide();
   const prof = profileFor(side);
   const layout = layoutFor(side);
   const flat = $('flat');
@@ -572,7 +591,7 @@ function bindDrag() {
     state.drag = null;
     state.loupe = null;
     zone.style.cursor = 'grab';
-    if (state.manual) chooseModel();
+    if (state.manual) chooseCard();
     renderSoon();
   };
   zone.addEventListener('pointerup', end);
@@ -604,7 +623,7 @@ function bindDrag() {
       state.quad[j] = { x: Math.min(out.width, Math.max(0, c.x + dx * step)), y: Math.min(out.height, Math.max(0, c.y + dy * step)) };
       setManual('corners adjusted by hand');
       clearTimeout(keyTimer);
-      keyTimer = setTimeout(() => { chooseModel(); renderSoon(); }, 400);
+      keyTimer = setTimeout(() => { chooseCard(); renderSoon(); }, 400);
     } else return;
     e.preventDefault();
     announce();
@@ -632,9 +651,9 @@ async function analyse(img) {
   state.manual = false;
   delete $('metrics').dataset.note;
   let orient = '';
-  chooseModel();
+  chooseCard();
   if (state.quad) {
-    const s = orientationScore(flatten(state.rgba, state.quad), $('side').value);
+    const s = orientationScore(flatten(state.rgba, state.quad), currentSide());
     state.flipped = s < 0;
     orient = `orientation score ${s.toFixed(1)} -> ${state.flipped ? 'flipped 180°' : 'upright'}`;
   }
@@ -648,7 +667,7 @@ async function analyse(img) {
     // Nothing found: start from a card-shaped outline the user can drag.
     state.quad = defaultQuad();
     setManual('no card found: drag the four corners onto the card');
-    state.modelInfo = $('model').value === 'auto' ? 'model: picked once the corners are on the card' : '';
+    state.modelInfo = $('model').value === 'auto' || $('side').value === 'auto' ? 'card: model and side are picked once the corners are on the card' : '';
   }
   render();
   return { cards, ms };
@@ -744,7 +763,7 @@ function synthScene(card, r, kind) {
 }
 
 function synthTest(n, seed) {
-  const side = $('side').value;
+  const side = currentSide();
   if (!state.quad) throw new Error('load a photo with a detected card first');
   const card = flatten(state.rgba, cardQuad());
   const r = rng(seed || 1);
@@ -767,8 +786,8 @@ function synthTest(n, seed) {
       err = Math.min(e1, e2) / diag;
       const flat = flatten(scene, q);
       orientOk = (e1 <= e2) === (orientationScore(flat, side, 'dni3') > 0);
-      const fits = modelFits(flat, LAYOUTS, side);
-      model = `${fits[0].model} ${(fits[0].fit - fits[1].fit).toFixed(2)}`;
+      const fits = modelFits(flat, LAYOUTS, ['front', 'back']);
+      model = `${fits[0].model}/${fits[0].side} ${(fits[0].fit - fits[1].fit).toFixed(2)}`;
     }
     rows.push({ kind, found: !!top, errPct: err === null ? null : +(err * 100).toFixed(2), ms: Math.round(ms), orientOk, model,
       n: cards.length, ratio: top ? +top.ratio.toFixed(2) : null, support: top ? +top.support.toFixed(2) : null, areaRel: top ? +(V.polyArea(top.quad) / V.polyArea(corners)).toFixed(2) : null });
@@ -802,14 +821,15 @@ function init() {
     state.img = await loadImage(f);
     await analyse(state.img);
   });
-  $('side').addEventListener('change', () => state.img && analyse(state.img));
   $('profile').addEventListener('change', render);
-  // A new model needs a new orientation check, so detection runs again;
+  // A new model or side needs a new orientation check, so detection runs again;
   // corners placed by hand are kept, and only the model is picked again.
-  $('model').addEventListener('change', () => {
-    if (!state.img) return;
-    if (state.manual) { chooseModel(); render(); } else analyse(state.img);
-  });
+  for (const id of ['model', 'side']) {
+    $(id).addEventListener('change', () => {
+      if (!state.img) return;
+      if (state.manual) { chooseCard(); render(); } else analyse(state.img);
+    });
+  }
   $('showKeep').addEventListener('change', render);
   bindDrag();
   $('flip').addEventListener('click', () => { state.flipped = !state.flipped; render(); });
@@ -817,7 +837,7 @@ function init() {
   const useCard = (i) => { state.quad = state.cards[i].quad.map(([x, y]) => ({ x, y })); render(); };
   // Orientation score of the current quad, as given and turned 180°.
   const modelCheck = (side) => {
-    return modelFits(flatten(state.rgba, state.quad), LAYOUTS, side).map((r) => [r.model, +r.fit.toFixed(2)]);
+    return modelFits(flatten(state.rgba, state.quad), LAYOUTS, side || ['front', 'back']).map((r) => [`${r.model} ${r.side}`, +r.fit.toFixed(2)]);
   };
   const orientCheck = (side) => [0, 2].map((k) => {
     const q = state.quad.map((_, i) => state.quad[(i + k) % 4]);

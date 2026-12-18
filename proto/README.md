@@ -72,17 +72,21 @@ unlike the real page.
    the photo with a small margin. Profiles list fields by name, so one list
    works for every model; a field a model doesn't have (the CAN on 2.0) is
    skipped.
-8. **Model.** The "Modelo" menu starts on "Automático". For each model, the
-   page lays its text boxes (not the photo) on the straightened card, as it
-   lies and turned 180°, and measures the edges inside each box against the
-   card's average. A model's fit is its weakest box plus its median box: the
-   right model puts every box on printed text, a wrong one leaves some on
-   plain background. The best fit wins, and the menu shows it, for example
-   "Automático (DNI 4.0)". If the two best fits are less than 0.15 apart, a
-   question mark and a note ask the user to check. Blown-out glare is left
-   out of the means, and a box that is almost all glare counts as neutral.
-   It takes 10–50 ms. The choice is made again whenever the corners are
-   moved by hand. Picking a model in the menu overrides it.
+8. **Model and side.** The "Modelo" and "Cara" menus start on
+   "Automático". For each model and side, the page lays that layout's text
+   boxes (not the photo) on the straightened card, as it lies and turned
+   180°, and measures the edges inside each box against the card's average.
+   The fit is the weakest box plus the median box: the right layout puts
+   every box on printed text, a wrong one leaves some on plain background.
+   The MRZ counts as six strips side by side, because it has letters all the
+   way across, while one big box would also fit a front's busy lower half.
+   The best pair wins, and the menus show it, for example "Automático (DNI
+   4.0)" and "Automático (reverso)". If the two best fits are less than 0.15
+   apart, a question mark and a note ask the user to check. Blown-out glare
+   is left out of the means, and a box that is almost all glare counts as
+   neutral. It takes 10–50 ms. The choice is made again whenever the
+   corners are moved by hand. Setting a menu by hand overrides it, and the
+   other menu, if still on "Automático", is then chosen within that limit.
 
 ## Results (2026-12-18)
 
@@ -166,16 +170,23 @@ Two bugs turned up and are fixed:
   N moved to the next corner, and Escape cleared the pick. Tab then leaves
   the photo. No page scroll, no console errors.
 
-### Model detection
+### Model and side detection
 
-Fits for the right model and the best wrong one (official images, hand
-corners):
+Fits on the official images (hand corners): the right pair, the best wrong
+model on the same side, and the best layout of the other side.
 
-| Source | Front | Back |
-|---|---|---|
-| 3.0 specimen | 2.65 vs 1.69 | 2.40 vs 2.20 |
-| 4.0 official image | 2.30 vs 1.80 | 2.69 vs 2.15 |
-| 2.0 official drawing | 2.34 vs 1.46 | 2.30 vs 1.83 |
+| Source | Right | Wrong model | Other side |
+|---|---|---|---|
+| 3.0 specimen, front | 2.65 | 1.69 | 1.73 |
+| 3.0 specimen, back | 2.66 | 2.43 | 1.99 |
+| 4.0 official image, front | 2.30 | 1.80 | below 1.58 |
+| 4.0 official image, back | 3.06 | 2.71 | 2.17 |
+| 2.0 official drawing, front | 2.34 | 1.46 | 1.72 |
+| 2.0 official drawing, back | 2.13 | 1.84 | 1.52 |
+
+The side is never close: at least 0.6 between the right side and the other
+one. Before the MRZ was split into strips, the 2.0 front was only 0.08
+ahead of the 2.0 back layout.
 
 On the synthetic scenes (3.0 cards only, 70 per side), counting only those
 where the outline was right:
@@ -183,19 +194,18 @@ where the outline was right:
 | Side | Right | Right, flagged unsure | Wrong, flagged unsure | Wrong, not flagged |
 |---|---|---|---|---|
 | Front | 50 | 0 | 3 | 0 |
-| Back | 49 | 2 | 1 | 0 |
+| Back | 46 | 4 | 2 | 0 |
 
-All the wrong picks and almost all the flags come from the glare scenes. A
-large white spot hides the fields in the middle of the card, so the evidence
-really is thin there. Two earlier versions were worse. Leaving glare boxes
-out entirely made the model with the fewest visible boxes win, sometimes
-with a large margin. Without any glare handling, 3 of 52 backs were called
-2.0 with margins of 0.24–0.39, so they would not have been flagged.
+The side was right in all 105. The wrong picks are all the model, and all
+come from glare scenes. A large white spot hides the fields in the middle
+of the card, so the evidence really is thin there. Two earlier versions were
+worse. Leaving glare boxes out entirely made the model with the fewest
+visible boxes win, sometimes with a large margin. Without any glare
+handling, 3 of 52 backs were called 2.0 with margins of 0.24–0.39, so they
+would not have been flagged.
 
-The back of 3.0 has the thinnest margin (0.20 on the specimen), because 3.0
-and 4.0 backs share most of their layout. With a wrong outline, the fit is
-low and usually flagged: on the specimen's two-card image, the detector's
-wrong outline gives "2.0?" and the corrected outline gives "3.0".
+The back of 3.0 has the thinnest model margin (0.23 on the specimen),
+because 3.0 and 4.0 backs share most of their layout.
 
 ### Templates
 
