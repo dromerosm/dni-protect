@@ -12,59 +12,109 @@ const CARD_RATIO = 85.6 / 53.98;
 const FLAT_W = 856;
 const FLAT_H = Math.round(FLAT_W / CARD_RATIO);
 
-// DNI 3.0 fields, measured on the Policía's specimen (rectified). Each is
-// [x, y, w, h] in card fractions, with a small margin added when used.
-const LAYOUT = {
-  // Measured on the Policía's DNI 3.0 specimen, rectified to 856 x 540 px.
-  front: {
-    photo: [0.012, 0.157, 0.362, 0.713],
-    dni: [0.029, 0.87, 0.345, 0.108],          // DNI number, under the photo
-    name: [0.38, 0.246, 0.2, 0.239],           // surnames and name
-    sexNat: [0.385, 0.485, 0.255, 0.08],       // sex and nationality
-    birth: [0.385, 0.574, 0.173, 0.089],
-    support: [0.38, 0.67, 0.175, 0.089],       // support number (IDESP)
-    supportLaser: [0.724, 0.12, 0.14, 0.135],  // the same number, laser-engraved at the top right
-    expiry: [0.563, 0.663, 0.187, 0.096],
-    signature: [0.403, 0.765, 0.339, 0.207],
-    can: [0.791, 0.82, 0.197, 0.119],
+// Field boxes per card model, as [x, y, w, h] in card fractions, with a small
+// margin added when used. Each was measured on the Policía's official image
+// of that model, rectified (see proto/README.md).
+const LAYOUTS = {
+  // DNIe, also called 2.0 (2006-2015). The Policía has no flat specimen of it,
+  // only the drawing dnie_descrip.jpg, in strong and not quite true
+  // perspective. These boxes come from that drawing, rectified by hand, so
+  // they are rough (a few % of the card) and deliberately generous. The photo
+  // is on the right and the chip on the front; there is no CAN.
+  dni2: {
+    front: {
+      photo: [0.72, 0.34, 0.28, 0.64],
+      dni: [0.0, 0.87, 0.22, 0.13],              // DNI number, bottom left
+      name: [0.27, 0.07, 0.26, 0.29],
+      sexNat: [0.27, 0.35, 0.22, 0.09],
+      birth: [0.27, 0.44, 0.24, 0.09],
+      support: [0.27, 0.52, 0.22, 0.1],          // support number (IDESP)
+      expiry: [0.27, 0.62, 0.22, 0.09],
+      laserImage: [0.06, 0.65, 0.23, 0.22],      // changeable laser image
+      signature: [0.36, 0.7, 0.3, 0.26],
+    },
+    back: {
+      birthplace: [0.0, 0.0, 0.3, 0.2],
+      parents: [0.0, 0.18, 0.3, 0.11],
+      address: [0.0, 0.27, 0.3, 0.26],
+      equipment: [0.55, 0.27, 0.22, 0.18],       // issuing office, top right
+      mrz: [0.0, 0.54, 1.0, 0.42],
+    },
   },
-  back: {
-    address: [0.021, 0.052, 0.376, 0.17],
-    backLaser: [0.12, 0.17, 0.115, 0.09],     // engraved window; unreadable on the specimen, likely the support number again
-    equipment: [0.0, 0.25, 0.068, 0.37],       // equipment number, vertical on the left edge
-    birthplace: [0.264, 0.325, 0.39, 0.135],
-    parents: [0.264, 0.51, 0.39, 0.1],
-    mrz: [0.018, 0.69, 0.958, 0.27],
+  // DNI 3.0 (2015-2021). Specimen DNI_PERSPECTIVA_3.jpg, rectified to 856 x 540 px.
+  dni3: {
+    front: {
+      photo: [0.012, 0.157, 0.362, 0.713],
+      dni: [0.029, 0.87, 0.345, 0.108],          // DNI number, under the photo
+      name: [0.38, 0.246, 0.2, 0.239],           // surnames and name
+      sexNat: [0.385, 0.485, 0.255, 0.08],       // sex and nationality
+      birth: [0.385, 0.574, 0.173, 0.089],
+      support: [0.38, 0.67, 0.175, 0.089],       // support number (IDESP)
+      supportLaser: [0.724, 0.12, 0.14, 0.135],  // the same number, laser-engraved at the top right
+      expiry: [0.563, 0.663, 0.187, 0.096],
+      signature: [0.403, 0.765, 0.339, 0.207],
+      can: [0.791, 0.82, 0.197, 0.119],
+    },
+    back: {
+      address: [0.021, 0.052, 0.376, 0.17],
+      backLaser: [0.12, 0.17, 0.115, 0.09],      // engraved window; unreadable on the specimen, likely the support number again
+      equipment: [0.0, 0.25, 0.068, 0.37],       // equipment number, vertical on the left edge
+      birthplace: [0.264, 0.325, 0.39, 0.135],
+      parents: [0.264, 0.51, 0.39, 0.1],
+      mrz: [0.018, 0.69, 0.958, 0.27],
+    },
+  },
+  // DNI 4.0 (2021-). Official image Imagen_DNI_4.0.JPG, which shows both
+  // sides flat (each card about 254 x 162 px).
+  dni4: {
+    front: {
+      photo: [0.015, 0.255, 0.38, 0.705],
+      dni: [0.39, 0.165, 0.385, 0.09],           // DNI number, top, next to the title
+      dniSmall: [0.02, 0.19, 0.145, 0.05],       // the same number, small, under the EU flag
+      name: [0.39, 0.265, 0.26, 0.225],
+      sexNat: [0.39, 0.495, 0.215, 0.085],
+      birth: [0.79, 0.495, 0.2, 0.085],
+      issue: [0.39, 0.585, 0.19, 0.09],          // issue date
+      expiry: [0.59, 0.585, 0.19, 0.09],
+      support: [0.39, 0.685, 0.18, 0.085],
+      supportLaser: [0.79, 0.155, 0.125, 0.09],  // engraved window, top right
+      signature: [0.44, 0.77, 0.32, 0.135],
+      can: [0.79, 0.82, 0.2, 0.09],
+    },
+    back: {
+      address: [0.27, 0.04, 0.33, 0.185],
+      backLaser: [0.105, 0.14, 0.125, 0.105],    // engraved window
+      equipment: [0.0, 0.28, 0.075, 0.27],
+      birthplace: [0.27, 0.31, 0.22, 0.14],
+      parents: [0.27, 0.485, 0.26, 0.1],
+      mrz: [0.03, 0.665, 0.94, 0.25],
+    },
   },
 };
 
-// What each profile covers (black) and keeps (outlined). Same advice as the
-// profiles on the real page.
+// What each profile covers (black), by field name, for every model; all
+// other fields are kept (outlined). Same advice as the profiles on the real
+// page.
 const PROFILES = {
-  bank: {
-    front: { cover: ['can'], keep: ['dni', 'photo', 'name', 'sexNat', 'birth', 'support', 'supportLaser', 'expiry', 'signature'] },
-    back: { cover: [], keep: ['address', 'backLaser', 'equipment', 'birthplace', 'parents', 'mrz'] },
-  },
-  hotel: {
-    front: { cover: ['can'], keep: ['dni', 'photo', 'name', 'sexNat', 'birth', 'support', 'supportLaser', 'expiry', 'signature'] },
-    back: { cover: ['equipment', 'mrz'], keep: ['address', 'backLaser', 'birthplace', 'parents'] },
-  },
-  rental: {
-    front: { cover: ['can', 'support', 'supportLaser'], keep: ['dni', 'photo', 'name', 'sexNat', 'birth', 'expiry', 'signature'] },
-    back: { cover: ['equipment', 'mrz', 'backLaser'], keep: ['address', 'birthplace', 'parents'] },
-  },
-  other: {
-    front: { cover: ['can', 'support', 'supportLaser'], keep: ['dni', 'photo', 'name', 'sexNat', 'birth', 'expiry', 'signature'] },
-    back: { cover: ['equipment', 'mrz', 'backLaser', 'address', 'birthplace', 'parents'], keep: [] },
-  },
+  bank: { front: ['can'], back: [] },
+  hotel: { front: ['can'], back: ['equipment', 'mrz'] },
+  rental: { front: ['can', 'support', 'supportLaser'], back: ['equipment', 'mrz', 'backLaser'] },
+  other: { front: ['can', 'support', 'supportLaser'], back: ['equipment', 'mrz', 'backLaser', 'address', 'birthplace', 'parents'] },
 };
+
+const layoutFor = (side) => LAYOUTS[$('model').value][side];
+function profileFor(side) {
+  const layout = layoutFor(side);
+  const cover = PROFILES[$('profile').value][side].filter((k) => k in layout);
+  return { cover, keep: Object.keys(layout).filter((k) => !cover.includes(k)) };
+}
 
 const MARGIN = 0.012;   // extra cover around each field, as a card fraction
 const DETECT_SIDE = 1000; // detection runs on a copy with this longest side
 const V = Vision;
 
 const $ = (id) => document.getElementById(id);
-const state = { img: null, rgba: null, quad: null, flipped: false, info: '', manual: false, drag: null };
+const state = { img: null, rgba: null, quad: null, flipped: false, info: '', manual: false, drag: null, sel: null };
 
 // ---------- geometry ----------
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -205,14 +255,32 @@ function projectRect(M, [x, y, w, h]) {
 // Front: the photo is the darkest large block on the left. Back: the gold
 // chip sits left of centre; turned 180° it would be at the mirrored spot on
 // the right, which is plain pale background.
-function orientationScore(flatRGBA, side) {
+function orientationScore(flatRGBA, side, model = $('model').value) {
   const g = V.toGray(flatRGBA);
   const band = (x, y, w, h) => V.bandStats(g, Math.round(x * FLAT_W), Math.round(y * FLAT_H), Math.round(w * FLAT_W), Math.round(h * FLAT_H));
+  if (model === 'dni2') {
+    if (side === 'front') {
+      // The field text (and the chip's contacts) sit left of centre; turned
+      // 180°, those spots fall on the photo and the signature. Brightness is
+      // not used: the official drawing has a white line-art photo, a real
+      // card a grey one, so it points the wrong way on one of them.
+      const chip = band(0.07, 0.3, 0.18, 0.25);
+      const chipR = band(0.75, 0.45, 0.18, 0.25);
+      const text = band(0.27, 0.07, 0.23, 0.6);
+      const textR = band(0.5, 0.33, 0.23, 0.6);
+      return (text.edges - textR.edges) + (chip.edges - chipR.edges);
+    }
+    // Back: the three MRZ lines sit at the bottom and carry many edges.
+    const mrz = band(0.05, 0.6, 0.9, 0.33);
+    const top = band(0.05, 0.07, 0.9, 0.33);
+    return mrz.edges - top.edges;
+  }
   if (side === 'front') {
     const left = band(0.04, 0.2, 0.3, 0.65);
     const right = band(0.66, 0.15, 0.3, 0.65);
     return right.mean - left.mean;            // > 0 when the dark photo is on the left
   }
+  // 3.0 and 4.0 backs: the chip sits left of centre (measured on both).
   const chip = band(0.08, 0.31, 0.15, 0.22);
   const mirror = band(0.77, 0.47, 0.15, 0.22);
   return (mirror.mean - chip.mean) + (chip.edges - mirror.edges);  // > 0 when upright
@@ -236,8 +304,8 @@ function render() {
   ctx.drawImage(img, 0, 0);
   const lw = Math.max(2, out.width / 400);
   const side = $('side').value;
-  const prof = PROFILES[$('profile').value][side];
-  const layout = LAYOUT[side];
+  const prof = profileFor(side);
+  const layout = layoutFor(side);
   const flat = $('flat');
   flat.width = FLAT_W; flat.height = FLAT_H;
   const fctx = flat.getContext('2d');
@@ -256,9 +324,9 @@ function render() {
     ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 7);
     ctx.fillStyle = i === 0 ? '#22c55e' : 'rgba(255,255,255,.35)';
     ctx.fill();
-    ctx.lineWidth = lw; ctx.strokeStyle = state.drag && state.drag.i === i ? '#facc15' : '#22c55e'; ctx.stroke();
+    ctx.lineWidth = lw; ctx.strokeStyle = activeCorner() === i ? '#facc15' : '#22c55e'; ctx.stroke();
   });
-  if (state.drag) drawLoupe(ctx, q, state.drag.i);
+  if (activeCorner() !== null) drawLoupe(ctx, q, activeCorner());
 
   // Rectified view with the layout and a 5 % grid, to check the template.
   V.toCanvas(flatten(state.rgba, q), flat);
@@ -326,6 +394,13 @@ function drawLoupe(ctx, q, i) {
   ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7);
   ctx.lineWidth = 3 * k; ctx.strokeStyle = '#facc15'; ctx.stroke();
   state.loupe = { cx, cy, R };
+}
+
+// The corner being dragged, or the one picked with the keyboard while the
+// photo has focus.
+function activeCorner() {
+  if (state.drag) return state.drag.i;
+  return state.sel !== null && document.activeElement === $('out-zone') ? state.sel : null;
 }
 
 // Pointer position in photo pixels.
@@ -406,6 +481,38 @@ function bindDrag() {
   };
   zone.addEventListener('pointerup', end);
   zone.addEventListener('pointercancel', end);
+  // Keyboard, once the photo has focus: 1-4 pick a corner (Tab keeps its
+  // normal job), N moves to the next one, arrows move it by one
+  // screen pixel, Shift+arrows by ten, Escape lets go.
+  const NAMES = ['superior izquierda', 'superior derecha', 'inferior derecha', 'inferior izquierda'];
+  const announce = () => {
+    if (state.sel === null) { $('corner-live').textContent = 'Ninguna esquina seleccionada.'; return; }
+    const c = cardQuad()[state.sel];
+    $('corner-live').textContent = `Esquina ${NAMES[state.sel]} de la tarjeta: x ${Math.round(c.x)}, y ${Math.round(c.y)}.`;
+  };
+  zone.addEventListener('keydown', (e) => {
+    if (!state.quad || e.altKey || e.ctrlKey || e.metaKey) return;
+    const moves = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    if (/^[1-4]$/.test(e.key)) state.sel = Number(e.key) - 1;
+    else if (e.key === 'n' || e.key === 'N') state.sel = state.sel === null ? 0 : (state.sel + 1) % 4;
+    else if (e.key === 'Escape') state.sel = null;
+    else if (moves[e.key]) {
+      if (state.sel === null) state.sel = 0;
+      const k = out.width / out.getBoundingClientRect().width;   // photo px per screen px
+      const step = (e.shiftKey ? 10 : 1) * k;
+      const [dx, dy] = moves[e.key];
+      const j = quadIndex(state.sel);
+      const c = state.quad[j];
+      state.quad = state.quad.slice();
+      state.quad[j] = { x: Math.min(out.width, Math.max(0, c.x + dx * step)), y: Math.min(out.height, Math.max(0, c.y + dy * step)) };
+      setManual('corners adjusted by hand');
+    } else return;
+    e.preventDefault();
+    announce();
+    renderSoon();
+  });
+  zone.addEventListener('focus', () => { if (state.quad && state.sel === null) state.sel = 0; announce(); renderSoon(); });
+  zone.addEventListener('blur', renderSoon);
   $('manual').addEventListener('click', () => {
     if (!state.rgba) return;
     state.quad = defaultQuad();
@@ -592,6 +699,7 @@ function init() {
   });
   $('side').addEventListener('change', () => state.img && analyse(state.img));
   $('profile').addEventListener('change', render);
+  $('model').addEventListener('change', () => state.img && analyse(state.img));
   $('showKeep').addEventListener('change', render);
   bindDrag();
   $('flip').addEventListener('click', () => { state.flipped = !state.flipped; render(); });
@@ -602,7 +710,7 @@ function init() {
     const q = state.quad.map((_, i) => state.quad[(i + k) % 4]);
     return +orientationScore(flatten(state.rgba, q), side).toFixed(1);
   });
-  window.__proto = { synthShot, orientCheck, synthTest, state, LAYOUT, analyse, useCard, render, ready: true };
+  window.__proto = { synthShot, orientCheck, synthTest, state, LAYOUTS, analyse, useCard, render, ready: true };
 }
 
 init();

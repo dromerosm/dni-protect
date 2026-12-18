@@ -13,3 +13,6 @@ figcaption{color:var(--muted);font-size:.85rem;margin-top:.3rem}
 @media (max-width:800px){.views{grid-template-columns:1fr}}
 #out-zone{touch-action:none;user-select:none;-webkit-user-select:none}
 .warn{color:#fbbf24;border-left:3px solid #fbbf24;padding:.4rem .8rem;background:rgba(251,191,36,.08)}
+#out-zone:focus-visible{outline:3px solid #facc15;outline-offset:4px;border-radius:10px}
+.small{font-size:.8rem;margin:.2rem 0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}

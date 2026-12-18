@@ -5,15 +5,16 @@
 <meta http-equiv="Content-Security-Policy" content="{{CSP}}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Prototipo: tachado automático DNI 3.0</title>
+<title>Prototipo: tachado automático DNI 3.0 y 4.0</title>
 <style>{{STYLE}}</style>
 </head>
 <body>
 <main>
-  <h1>Prototipo: tachado automático (DNI 3.0)</h1>
+  <h1>Prototipo: tachado automático (DNI 3.0 y 4.0)</h1>
   <p class="muted">Solo local. Detecta la tarjeta (JS puro), corrige la perspectiva y aplica la plantilla del perfil. Nada sale del navegador.</p>
   <p id="status" class="muted">Cargando…</p>
   <div class="row">
+    <label>Modelo <select id="model"><option value="dni2">DNIe / 2.0 (2006–2015)</option><option value="dni3" selected>DNI 3.0 (2015–2021)</option><option value="dni4">DNI 4.0 (2021–)</option></select></label>
     <label>Cara <select id="side"><option value="front">Anverso</option><option value="back">Reverso</option></select></label>
     <label>Perfil <select id="profile"><option value="other">Alquiler, trabajo u otra empresa</option><option value="hotel">Hotel</option><option value="rental">Alquiler de coche</option><option value="bank">Banco o entidad regulada</option></select></label>
     <label class="file">Foto <input type="file" id="file" accept="image/*"></label>
@@ -23,7 +24,7 @@
     <label><input type="checkbox" id="showKeep" checked> Ver campos que se dejan</label>
   </div>
   <div class="views">
-    <figure id="out-zone"><canvas id="out"></canvas><figcaption>Foto con la tarjeta detectada (verde) y los tachones propuestos. Arrastra las esquinas si el contorno no encaja; la rellena es la superior izquierda de la tarjeta.</figcaption></figure>
+    <figure id="out-zone" tabindex="0" aria-label="Foto con el contorno de la tarjeta. Teclas 1 a 4 o N para elegir esquina, flechas para moverla (con Mayúsculas, diez veces más), Escape para soltarla." aria-describedby="corner-help"><canvas id="out"></canvas><figcaption>Foto con la tarjeta detectada (verde) y los tachones propuestos. Arrastra las esquinas si el contorno no encaja; la rellena es la superior izquierda de la tarjeta.</figcaption><p id="corner-help" class="muted small">Teclado: haz foco en la foto, elige esquina con 1–4 o N, muévela con las flechas (Mayúsculas: ×10), Escape para soltar.</p><p id="corner-live" class="sr" aria-live="polite"></p></figure>
     <figure><canvas id="flat"></canvas><figcaption>Tarjeta rectificada con la plantilla (rejilla cada 5 %)</figcaption></figure>
   </div>
   <!-- Below the images, so a growing readout never moves the photo under the pointer. -->

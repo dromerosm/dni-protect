@@ -1,4 +1,4 @@
-# Auto-redact prototype (DNI 3.0)
+# Auto-redact prototype (DNI 2.0, 3.0 and 4.0)
 
 A local experiment. It finds the card in the photo, undoes the perspective, and
 covers the fields a profile asks for with a fixed template. There is no OCR.
@@ -62,9 +62,17 @@ unlike the real page.
    point. It sits above the finger, or below it near the top edge, so the
    finger never hides the spot. It shows the raw photo, without the black
    boxes, so the card's edge stays visible.
-7. **Template.** Field boxes (`LAYOUT` in `proto.js`) are fractions of the
-   card, measured on the Policía's DNI 3.0 specimen after rectifying it. They
-   are projected back onto the photo with a small margin.
+   The corners also move from the keyboard. Tab to the photo (it gets a
+   yellow outline), pick a corner with 1–4 or N, and move it with the arrow
+   keys: one screen pixel per press, ten with Shift. Escape lets go. The
+   magnifier shows while a corner is picked. A hidden live region reads out
+   the corner's name and position for screen readers.
+7. **Template.** A "Modelo" menu picks the card model: DNIe (2.0), 3.0 or
+   4.0. Each has its own field boxes (`LAYOUTS` in `proto.js`), as fractions
+   of the card, projected back onto the photo with a small margin. Profiles
+   list fields by name, so one list works for every model; a field a model
+   doesn't have (the CAN on 2.0) is skipped. Changing the model runs
+   detection again, because the orientation rule depends on it.
 
 ## Results (2026-12-18)
 
@@ -138,16 +146,55 @@ Two bugs turned up and are fixed:
   corner, where a failed detection often leaves a handle. The pointer
   events now go to the figure around the canvas.
 
-### Template
+### Keyboard (tested in headless Chromium)
 
-Measured on the specimen, both sides (`LAYOUT` in `proto.js`). The boxes still
-need one check on a real card photographed with a phone. The engraved window
+- Tab from the last control lands on the photo, and corner 1 is picked.
+- "3", then Right ×5 and Shift+Up ×2, moved only the bottom-right corner.
+  It moved up by exactly 20 screen pixels. It moved right by a little less
+  than 5, because the corner hit the photo's edge and stopped there.
+- The live region named the corner and its position, the magnifier showed,
+  N moved to the next corner, and Escape cleared the pick. Tab then leaves
+  the photo. No page scroll, no console errors.
+
+### Templates
+
+Each model was measured on an image the Policía publishes on
+dnielectronico.es. Nothing was downloaded; the measuring was done in the
+browser.
+
+| Model | Source | How good |
+|---|---|---|
+| 3.0 (2015–2021) | Specimen photo, rectified | Good, checked on the specimen |
+| 4.0 (2021–) | `Imagen_DNI_4.0.JPG`, both sides flat | Good, boxes drawn back on the image line up |
+| DNIe / 2.0 (2006–2015) | `dnie_descrip.jpg`, a drawing in strong perspective | Rough: the drawing is not a true perspective, so boxes are a few % off and kept wide |
+
+The 2.0 layout is different from the others: the photo is on the right, the
+chip on the front, and there is no CAN. The back has the personal data at the
+top left, the issuing office at the top right, and the machine-readable zone
+at the bottom. PRADO (the EU's document register) has a 2.0 entry but sits
+behind a bot check, so it wasn't used.
+
+Orientation (a positive score means upright; the card turned 180° should
+give the same number, negative):
+
+| Model | Front | Back | Rule |
+|---|---|---|---|
+| 3.0 | +80 / −80 | +59 / −59 | photo darker on the left; chip on the back's left |
+| 4.0 | +75 / −75 | +76 / −76 | same rules as 3.0 |
+| 2.0 | +39 / −39 | +19 / −19 | text and chip edges on the left of the front; MRZ edges at the bottom of the back |
+
+The 4.0 and 2.0 numbers come from the official images, not from photos. On
+2.0, brightness can't be used for the front: the drawing's photo is white
+line art and a real one is grey, so the two would point opposite ways.
+
+The boxes still need one check on a real card of each model photographed
+with a phone. The engraved window
 on the back can't be read on the specimen. It is probably the support number
 again, so the stricter profiles cover it.
 
 ## Not done
 
 - Tests on real phone photos (only the specimen and synthetic scenes so far).
-- Older DNI models (2.0), and 4.0 if its layout differs.
-- Keyboard control of the corners.
+- A real 2.0 card, to correct its rough boxes and check its orientation rule.
+- Telling the model apart automatically (today the user picks it).
 - The move into the real page.
