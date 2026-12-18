@@ -26,6 +26,41 @@ async function syntheticCard(page, deg) {
   return Buffer.from(b64, 'base64');
 }
 
+// A made-up card with the DNI 3.0 front layout: a dark photo block, lines of
+// fake text in each field and a red mark inside the CAN box. Turned by `deg`
+// on a dark table. No real document or personal data is involved.
+async function syntheticDni(page, deg) {
+  const b64 = await page.evaluate(async (deg) => {
+    const fields = {
+      dni: [0.029, 0.87, 0.345, 0.108], name: [0.38, 0.246, 0.2, 0.239], sexNat: [0.385, 0.485, 0.255, 0.08],
+      birth: [0.385, 0.574, 0.173, 0.089], support: [0.38, 0.67, 0.175, 0.089], supportLaser: [0.724, 0.12, 0.14, 0.135],
+      expiry: [0.563, 0.663, 0.187, 0.096], signature: [0.403, 0.765, 0.339, 0.207], can: [0.791, 0.82, 0.197, 0.119],
+    };
+    const W = 1500; const H = Math.round(W / (85.6 / 53.98));
+    const c = document.createElement('canvas');
+    c.width = 2400; c.height = 1600;
+    const x = c.getContext('2d');
+    x.fillStyle = '#2b2622'; x.fillRect(0, 0, 2400, 1600);
+    x.save(); x.translate(1200, 800); x.rotate((deg * Math.PI) / 180); x.translate(-W / 2, -H / 2);
+    x.fillStyle = '#dfe7ee'; x.fillRect(0, 0, W, H);
+    x.fillStyle = '#4a4f57'; x.fillRect(0.012 * W, 0.157 * H, 0.362 * W, 0.713 * H);   // photo
+    x.fillStyle = '#111';
+    for (const [fx, fy, fw, fh] of Object.values(fields)) {
+      const lh = Math.max(10, fh * H / 3);
+      for (let ly = fy * H + lh * 0.3; ly + lh * 0.55 <= (fy + fh) * H; ly += lh) {
+        for (let lx = fx * W + 4; lx < (fx + fw) * W - 12; lx += 26) x.fillRect(lx, ly, 18, lh * 0.55);
+      }
+    }
+    x.fillStyle = '#ff0000'; x.fillRect(0.84 * W, 0.86 * H, 0.1 * W, 0.05 * H);
+    x.restore();
+    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.92));
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let s = ''; for (const b of bytes) s += String.fromCharCode(b);
+    return btoa(s);
+  }, deg);
+  return Buffer.from(b64, 'base64');
+}
+
 // Track every request after the page itself: the page must make none.
 function trackRequests(page) {
   const seen = [];
@@ -81,9 +116,13 @@ test('the browser blocks any attempt to send data', async ({ page }) => {
 test('straightens, redacts and exports files with the right names', async ({ page }) => {
   const requests = trackRequests(page);
   await page.goto('/');
+  // The test card is found as a card; this test straightens the whole photo.
   await load(page, 'front', 4);
+  await page.locator('#whole').click();
   await expect(page.locator('#fine-val')).toHaveText('-4.0°');
+  await expect(page.locator('#fine')).toBeVisible();
   await load(page, 'back', -2.5);
+  await page.locator('#whole').click();
   await expect(page.locator('#fine-val')).toHaveText('+2.5°');
 
   await page.locator('#tab-front').click();
@@ -118,6 +157,9 @@ test('straightens, redacts and exports files with the right names', async ({ pag
 test('a box keeps covering its area at every angle', async ({ page }) => {
   await page.goto('/');
   await load(page, 'front', 0);   // the editor appears once a photo is loaded
+  // The test card is found as a card; this test is about the whole photo.
+  await page.locator('#whole').click();
+  await expect(page.locator('#card-status')).toContainText('Usas la foto entera');
   await page.locator('#gray').uncheck();
   for (const id of ['#wm-purpose', '#wm-recipient', '#wm-date']) await page.locator(id).fill('');
   const visible = await redPixels(page);
@@ -211,4 +253,101 @@ test('recipient profiles set colour, watermark and what to cover', async ({ page
   await expect(page.locator('#profile-note a')).toHaveCount(0);
   await expect(page.locator('#wm-purpose')).toHaveValue('SOLO PARA VALIDACIÓN');
   expect(requests).toEqual([new URL('/', page.url()).href]);
+});
+
+test('finds the card, straightens it by its corners and covers the profile fields', async ({ page }) => {
+  const requests = trackRequests(page);
+  await page.goto('/');
+  await page.locator('#profile-hotel').click();
+  await page.locator('#file-front').setInputFiles({ name: 'dni.jpg', mimeType: 'image/jpeg', buffer: await syntheticDni(page, 7) });
+  await expect(page.locator('#card-status')).toContainText('Tarjeta encontrada: DNI 3.0, anverso');
+  await expect(page.locator('#fine')).toBeHidden();
+  await page.locator('#gray').uncheck();
+  for (const id of ['#wm-purpose', '#wm-recipient', '#wm-date']) await page.locator(id).fill('');
+  // The CAN is covered: the red mark inside it is gone.
+  expect(await redPixels(page)).toBe(0);
+  // The rectified card has the card's shape, landscape.
+  const size = await page.evaluate(() => { const c = document.getElementById('preview'); return c.width / c.height; });
+  expect(Math.abs(size - 85.6 / 53.98)).toBeLessThan(0.01);
+  // The custom profile proposes nothing, so the mark shows again; back to hotel hides it.
+  await page.locator('#profile-custom').click();
+  await page.locator('#gray').uncheck();
+  expect(await redPixels(page)).toBeGreaterThan(1000);
+  await page.locator('#profile-hotel').click();
+  await page.locator('#gray').uncheck();
+  expect(await redPixels(page)).toBe(0);
+  // The card was put the right way up: turned 180° by hand, the layout no
+  // longer matches it, so the mark shows; turned back, it is covered again.
+  await expect(page.locator('#rotate')).toHaveText('Girar 180°');
+  await page.locator('#rotate').click();
+  expect(await redPixels(page)).toBeGreaterThan(1000);
+  await page.locator('#rotate').click();
+  expect(await redPixels(page)).toBe(0);
+  // The export carries the cover too.
+  const [jpg] = await Promise.all([page.waitForEvent('download'), page.locator('#dl-front').click()]);
+  expect(jpg.suggestedFilename()).toMatch(/\.jpg$/);
+  expect(requests).toEqual([new URL('/', page.url()).href]);
+});
+
+test('the corners can be moved with the mouse and the keyboard', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#profile-hotel').click();
+  await page.locator('#file-front').setInputFiles({ name: 'dni.jpg', mimeType: 'image/jpeg', buffer: await syntheticDni(page, -5) });
+  await expect(page.locator('#card-status')).toContainText('DNI 3.0');
+  await page.locator('#corners').click();
+  await expect(page.locator('#corners-done')).toBeVisible();
+  await expect(page.locator('#undo')).toBeHidden();
+  await expect(page.locator('#preview')).toBeFocused();
+  await page.keyboard.press('3');
+  await expect(page.locator('#corner-live')).toContainText('Esquina inferior derecha');
+  const before = await page.locator('#corner-live').textContent();
+  await page.keyboard.press('Shift+ArrowLeft');
+  await expect(page.locator('#corner-live')).not.toHaveText(before);
+  await page.keyboard.press('Shift+ArrowRight');
+  // Drag the top left corner with the mouse: out by 40 px, then back.
+  // The made-up card is 1500 px wide, centred at (1200, 800) of a 2400 x 1600
+  // photo and turned -5°, so that corner is computed, not read from the page.
+  const a = (-5 * Math.PI) / 180;
+  const [hw, hh] = [750, Math.round(1500 / (85.6 / 53.98)) / 2];
+  const tl = { x: 1200 + (-hw * Math.cos(a) + hh * Math.sin(a)), y: 800 + (-hw * Math.sin(a) - hh * Math.cos(a)) };
+  await page.locator('#preview').scrollIntoViewIfNeeded();
+  const box = await page.locator('#preview').boundingBox();
+  const at = (p) => [box.x + (p.x / 2400) * box.width, box.y + (p.y / 1600) * box.height];
+  await page.mouse.move(...at(tl));
+  await page.mouse.down();
+  await page.mouse.move(...at({ x: tl.x - 40, y: tl.y - 40 }), { steps: 4 });
+  await expect(page.locator('#card-status')).toContainText('Arrastra cada esquina');
+  await page.mouse.move(...at(tl), { steps: 4 });
+  await page.mouse.up();
+  await expect(page.locator('#corner-live')).toContainText('Esquina superior izquierda');
+  await page.locator('#preview').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#corners-done')).toBeHidden();
+  await expect(page.locator('#card-status')).toContainText('DNI 3.0, anverso');
+  await page.locator('#gray').uncheck();
+  for (const id of ['#wm-purpose', '#wm-recipient', '#wm-date']) await page.locator(id).fill('');
+  expect(await redPixels(page)).toBe(0);
+});
+
+test('without a card, the corners can be marked by hand', async ({ page }) => {
+  await page.goto('/');
+  const noise = Buffer.from(await page.evaluate(async () => {
+    const c = document.createElement('canvas');
+    c.width = 1200; c.height = 900;
+    const x = c.getContext('2d');
+    x.fillStyle = '#777'; x.fillRect(0, 0, 1200, 900);
+    const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let s = ''; for (const b of bytes) s += String.fromCharCode(b);
+    return btoa(s);
+  }), 'base64');
+  await page.locator('#file-front').setInputFiles({ name: 'plain.png', mimeType: 'image/png', buffer: noise });
+  await expect(page.locator('#card-status')).toContainText('No he encontrado la tarjeta');
+  await expect(page.locator('#whole')).toBeHidden();
+  await expect(page.locator('#fine')).toBeVisible();
+  await page.locator('#corners').click();
+  await expect(page.locator('#card-status')).toContainText('Arrastra cada esquina');
+  await page.locator('#corners-done').click();
+  await expect(page.locator('#card-status')).toContainText('No estoy seguro del modelo');
+  await expect(page.locator('#whole')).toBeVisible();
 });

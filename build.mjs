@@ -4,7 +4,11 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 
 const css = readFileSync('src/style.css', 'utf8');
-const js = readFileSync('src/app.js', 'utf8');
+// The page's own code: the image toolkit, the card finder, then the app. One
+// inline script, so the CSP pins it with a single hash. test/audit.mjs joins
+// the same files in the same order.
+export const sources = ['src/vision.js', 'src/card.js', 'src/app.js'];
+const js = sources.map((f) => readFileSync(f, 'utf8')).join('\n');
 const tpl = readFileSync('src/index.html', 'utf8');
 // HEIC decoder: the upstream libheif-js wasm bundle, inlined byte for byte.
 // The version is pinned in package.json and package-lock.json.
