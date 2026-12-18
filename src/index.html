@@ -44,7 +44,7 @@
 
   <section class="card" id="editor" hidden>
     <h2 data-i18n="step2">2. Tacha los datos que no hacen falta</h2>
-    <p class="help" data-i18n="drawHelp">Arrastra sobre la imagen para dibujar un rectángulo negro.</p>
+    <p class="help" data-i18n="drawHelp">La foto se endereza sola al cargarla; puedes ajustarlo con el control. Después, arrastra sobre la imagen para dibujar un rectángulo negro.</p>
     <details class="tips">
       <summary data-i18n="tipsTitle">¿Qué conviene tachar?</summary>
       <ul>
@@ -60,6 +60,8 @@
         <button type="button" class="tab" id="tab-back" data-i18n="back">Reverso</button>
       </div>
       <div class="tools">
+        <label class="straight"><span data-i18n="straighten">Enderezar</span> <input type="range" id="fine" min="-20" max="20" step="0.1" value="0"> <output id="fine-val">0.0°</output></label>
+        <button type="button" class="btn" id="auto-straight" data-i18n="autoStraight">Automático</button>
         <button type="button" class="btn" id="rotate" data-i18n="rotate">Girar 90°</button>
         <button type="button" class="btn" id="undo" data-i18n="undo">Deshacer</button>
         <button type="button" class="btn" id="clear" data-i18n="clear">Borrar tachones</button>

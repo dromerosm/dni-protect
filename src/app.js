@@ -22,13 +22,15 @@ const I18N = {
     back: 'Reverso',
     dropHint: 'Haz clic o arrastra una imagen',
     step2: '2. Tacha los datos que no hacen falta',
-    drawHelp: 'Arrastra sobre la imagen para dibujar un rectángulo negro.',
+    drawHelp: 'La foto se endereza sola al cargarla; puedes ajustarlo con el control. Después, arrastra sobre la imagen para dibujar un rectángulo negro.',
     tipsTitle: '¿Qué conviene tachar?',
     tip1: 'El CAN: 6 dígitos abajo a la derecha del anverso. Permite leer el chip por NFC.',
     tip2: 'El número de soporte (anverso). También aparece en la primera línea de la zona de lectura mecánica del reverso.',
     tip3: 'El número de equipo (reverso).',
     tip4: 'La zona de lectura mecánica repite número, nombre y fecha de nacimiento. Tacharla puede hacer que el destinatario rechace la copia: decide según lo que te pidan.',
     rotate: 'Girar 90°',
+    straighten: 'Enderezar',
+    autoStraight: 'Automático',
     undo: 'Deshacer',
     clear: 'Borrar tachones',
     gray: 'Escala de grises',
@@ -69,13 +71,15 @@ const I18N = {
     back: 'Back',
     dropHint: 'Click or drop an image',
     step2: '2. Cover what the recipient does not need',
-    drawHelp: 'Drag over the image to draw a black box.',
+    drawHelp: 'The photo is straightened when it loads; you can adjust it with the slider. Then drag over the image to draw a black box.',
     tipsTitle: 'What should I cover?',
     tip1: 'The CAN: 6 digits at the bottom right of the front. It lets anyone read the chip over NFC.',
     tip2: 'The support number (front). It also appears in the first line of the machine-readable zone on the back.',
     tip3: 'The equipment number (back).',
     tip4: 'The machine-readable zone repeats the number, name and date of birth. Covering it may make the recipient reject the copy: decide based on what they asked for.',
     rotate: 'Rotate 90°',
+    straighten: 'Straighten',
+    autoStraight: 'Automatic',
     undo: 'Undo',
     clear: 'Clear boxes',
     gray: 'Grayscale',
@@ -110,7 +114,7 @@ const $ = (id) => document.getElementById(id);
 let lang = (navigator.language || 'en').toLowerCase().startsWith('es') ? 'es' : 'en';
 const t = (key) => I18N[lang][key];
 
-const newSide = () => ({ bitmap: null, rotation: 0, base: null, rects: [], fileName: '' });
+const newSide = () => ({ bitmap: null, rotation: 0, fine: 0, autoFine: 0, base: null, rects: [], fileName: '' });
 const state = {
   active: 'front',
   gray: true,
@@ -241,6 +245,8 @@ async function loadFile(key, file) {
   s.rotation = 0;
   s.rects = [];
   s.fileName = file.name;
+  s.autoFine = -detectSkew(bmp);   // rotate against the detected tilt
+  s.fine = s.autoFine;
   $(`hint-${key}`).textContent = file.name;
   $(`drop-${key}`).classList.add('loaded');
   buildBase(s);
@@ -282,7 +288,11 @@ function buildBase(s) {
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, W, H);
   ctx.translate(W / 2, H / 2);
-  ctx.rotate((s.rotation * Math.PI) / 180);
+  ctx.rotate(((s.rotation + s.fine) * Math.PI) / 180);
+  // Straightening by a small angle would leave white wedges in the corners;
+  // zoom in just enough to cover the frame (a 2° turn crops about 3%).
+  const cover = coverScale(W, H, s.fine);
+  ctx.scale(cover, cover);
   ctx.drawImage(s.bitmap, (-w0 * k) / 2, (-h0 * k) / 2, w0 * k, h0 * k);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   if (state.gray) {
@@ -296,6 +306,124 @@ function buildBase(s) {
   }
   s.base = c;
   showTiming(performance.now() - t0);
+}
+
+function coverScale(W, H, deg) {
+  const a = Math.abs((deg * Math.PI) / 180);
+  const c = Math.cos(a), si = Math.sin(a);
+  return Math.max(c + (H / W) * si, c + (W / H) * si);
+}
+
+// ---------- straightening ----------
+// Finds how far the photo is tilted from horizontal with a projection profile,
+// the classic document deskew method. Card edges and lines of text are long
+// horizontal or vertical lines on the card. For each candidate angle, the edge
+// points are projected onto rows (and columns); at the true tilt they pile up
+// into a few sharp lines, which maximises the sum of squared bin weights.
+// Short edges in the background barely count. Runs on a copy whose longest
+// side is 800 px; takes about 20 ms. Returns the tilt in degrees (clockwise
+// positive, as canvas rotate() measures it), or 0 when unsure.
+const SKEW_RANGE = 20;   // degrees searched either way
+
+function sampleForSkew(bitmap, target) {
+  // Halve in steps with high-quality smoothing: one big downscale leaves
+  // stair-stepped edges that bias every gradient towards 0° and 90°.
+  let source = bitmap;
+  let w = bitmap.width;
+  let h = bitmap.height;
+  while (Math.max(w, h) / 2 >= target) {
+    const t = document.createElement('canvas');
+    t.width = Math.round(w / 2);
+    t.height = Math.round(h / 2);
+    const tx = t.getContext('2d');
+    tx.imageSmoothingQuality = 'high';
+    tx.drawImage(source, 0, 0, t.width, t.height);
+    source = t;
+    w = t.width;
+    h = t.height;
+  }
+  const k = Math.min(1, target / Math.max(w, h));
+  const f = document.createElement('canvas');
+  f.width = Math.max(16, Math.round(w * k));
+  f.height = Math.max(16, Math.round(h * k));
+  const fx = f.getContext('2d', { willReadFrequently: true });
+  fx.imageSmoothingQuality = 'high';
+  fx.drawImage(source, 0, 0, f.width, f.height);
+  return { d: fx.getImageData(0, 0, f.width, f.height).data, w: f.width, h: f.height };
+}
+
+function detectSkew(bitmap) {
+  const { d, w, h } = sampleForSkew(bitmap, 800);
+  const L = new Float32Array(w * h);
+  for (let i = 0, j = 0; j < L.length; i += 4, j += 1) L[j] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+
+  // Strong edge points, split into near-horizontal and near-vertical edges
+  // (within about ±20° of the axis), with coordinates from the centre.
+  const tan20 = 0.36;
+  const hx = [], hy = [], hw = [], vx = [], vy = [], vw = [];
+  const cx = w / 2, cy = h / 2;
+  for (let y = 1; y < h - 1; y += 1) {
+    for (let x = 1; x < w - 1; x += 1) {
+      const i = y * w + x;
+      const gx = L[i - w + 1] + 2 * L[i + 1] + L[i + w + 1] - L[i - w - 1] - 2 * L[i - 1] - L[i + w - 1];
+      const gy = L[i + w - 1] + 2 * L[i + w] + L[i + w + 1] - L[i - w - 1] - 2 * L[i - w] - L[i - w + 1];
+      const m = Math.hypot(gx, gy);
+      if (m < 80) continue;
+      const ax = Math.abs(gx), ay = Math.abs(gy);
+      if (ay > ax) {
+        if (ax > ay * tan20) continue;
+        hx.push(x - cx); hy.push(y - cy); hw.push(m);
+      } else {
+        if (ay > ax * tan20) continue;
+        vx.push(x - cx); vy.push(y - cy); vw.push(m);
+      }
+    }
+  }
+  if (hx.length + vx.length < 200) return 0;
+
+  const D = Math.ceil(Math.hypot(w, h)) + 4;
+  const off = D / 2;
+  const rows = new Float64Array(D);
+  const cols = new Float64Array(D);
+  const score = (deg) => {
+    const t = (deg * Math.PI) / 180, c = Math.cos(t), s = Math.sin(t);
+    rows.fill(0);
+    cols.fill(0);
+    for (let k = 0; k < hx.length; k += 1) rows[Math.round(hy[k] * c - hx[k] * s + off)] += hw[k];
+    for (let k = 0; k < vx.length; k += 1) cols[Math.round(vx[k] * c + vy[k] * s + off)] += vw[k];
+    let q = 0;
+    for (let i = 0; i < D; i += 1) q += rows[i] * rows[i] + cols[i] * cols[i];
+    return q;
+  };
+  // Coarse search every 0.5°, then fine every 0.05° around the best.
+  let best = 0;
+  let bestScore = -1;
+  for (let a = -SKEW_RANGE; a <= SKEW_RANGE; a += 0.5) {
+    const q = score(a);
+    if (q > bestScore) { bestScore = q; best = a; }
+  }
+  const coarse = best;
+  for (let a = coarse - 0.6; a <= coarse + 0.6; a += 0.05) {
+    const q = score(a);
+    if (q > bestScore) { bestScore = q; best = a; }
+  }
+  return Math.abs(best) < 0.1 ? 0 : Math.round(best * 10) / 10;
+}
+
+function setFine(s, deg) {
+  s.fine = Math.max(-SKEW_RANGE, Math.min(SKEW_RANGE, Math.round(deg * 10) / 10));
+  s.rects = [];   // boxes were drawn on the previous geometry
+  buildBase(s);
+  syncFine();
+  redraw();
+}
+
+function syncFine() {
+  const s = cur();
+  $('fine').value = String(s.fine);
+  $('fine-val').textContent = `${s.fine > 0 ? '+' : ''}${s.fine.toFixed(1)}°`;
+  $('fine').disabled = !s.base;
+  $('auto-straight').disabled = !s.base;
 }
 
 function wmText() {
@@ -371,6 +499,7 @@ function showTiming(ms) { $('timing').textContent = t('timing')(Math.round(ms));
 // ---------- editor ----------
 function setActive(key) {
   state.active = key;
+  syncFine();
   for (const k of ['front', 'back']) {
     const tab = $(`tab-${k}`);
     tab.setAttribute('aria-selected', String(k === key));
@@ -567,6 +696,8 @@ function init() {
     buildBase(s);
     redraw();
   });
+  $('fine').addEventListener('input', (e) => { if (cur().bitmap) setFine(cur(), Number(e.target.value)); });
+  $('auto-straight').addEventListener('click', () => { const s = cur(); if (s.bitmap) setFine(s, s.autoFine); });
   $('undo').addEventListener('click', () => { cur().rects.pop(); redraw(); });
   $('clear').addEventListener('click', () => { cur().rects = []; redraw(); });
   $('gray').addEventListener('change', (e) => {

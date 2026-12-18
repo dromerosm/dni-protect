@@ -1,6 +1,6 @@
 # dni-protect
 
-A small web page that prepares a copy of a Spanish ID card (DNI) before you send it to someone. It turns the photo grayscale, lets you black out the numbers the recipient does not need, and covers the whole image with a watermark that says who the copy is for and why. The default text is "SOLO PARA VALIDACIÓN", followed by the recipient and the date, and every part of it can be edited.
+A small web page that prepares a copy of a Spanish ID card (DNI) before you send it to someone. It straightens the photo, turns it grayscale, lets you black out the numbers the recipient does not need, and covers the whole image with a watermark that says who the copy is for and why. The default text is "SOLO PARA VALIDACIÓN", followed by the recipient and the date, and every part of it can be edited.
 
 **The image never leaves your device.** All the work happens in your browser. The hosted copy and the downloadable copy are the same file.
 
@@ -45,7 +45,8 @@ The page shows these hints. The choice is yours:
 - Input is images only: JPG, PNG, WebP and HEIC. PDFs are not read yet, because that would need a PDF renderer such as pdf.js.
 - The page weighs about 2 MB (about 700 KB compressed), almost all of it the HEIC decoder.
 - Output is capped at 1600 px on the long side.
-- There is no automatic detection: you draw the boxes yourself.
+- Straightening fixes rotation only (up to 20° either way), not perspective. It looks for long straight lines (card edges, lines of text) with a projection profile on an 800 px copy, which takes about 20 ms. If it finds too few, it leaves the photo as it is. A slider adjusts it by hand. Turning the image crops the corners a little, so no white wedges appear (about 3% at 2°).
+- There is no automatic detection of the fields: you draw the boxes yourself.
 
 ## Develop
 
