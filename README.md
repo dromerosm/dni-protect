@@ -1,5 +1,12 @@
 # dni-protect
 
+[![test](https://github.com/dromerosm/dni-protect/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/dromerosm/dni-protect/actions/workflows/test.yml)
+[![production](https://github.com/dromerosm/dni-protect/actions/workflows/prod-check.yml/badge.svg)](https://github.com/dromerosm/dni-protect/actions/workflows/prod-check.yml)
+[![codeql](https://github.com/dromerosm/dni-protect/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/dromerosm/dni-protect/actions/workflows/codeql.yml)
+[![network requests: 0](https://img.shields.io/badge/network_requests-0-brightgreen)](#how-to-audit-it)
+[![cookies: none](https://img.shields.io/badge/cookies-none-brightgreen)](#how-to-audit-it)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 A small web page that prepares a copy of a Spanish ID card (DNI) before you send it to someone. It straightens the photo, turns it grayscale, lets you black out the numbers the recipient does not need, and covers the whole image with a watermark that says who the copy is for and why. The default text is "SOLO PARA VALIDACIÓN", followed by the recipient and the date, and every part of it can be edited.
 
 **The image never leaves your device.** All the work happens in your browser. The hosted copy and the downloadable copy are the same file.
@@ -22,7 +29,7 @@ You can check this yourself, in eight ways:
    The `<meta>` copy keeps the downloaded file just as locked down when it is opened from disk.
 
    The header adds `frame-ancestors 'none'`, which only works as a header. There is no CSP `sandbox`: it gives the page an opaque origin, downloads become `blob:null/...` URLs and browsers save them as "null". Cookies and browser storage stay unused because the code never touches them, and the audit checks that.
-5. **The build checks itself.** `npm test` builds the page and runs [`test/audit.mjs`](test/audit.mjs). It fails if a network or storage API appears in our code, if the page loads any external resource, if the CSP loosens or no longer matches the code, if the inlined libheif bundle differs from the pinned npm package, or if a Worker script or binding is added. [GitHub Actions](.github/workflows/test.yml) runs it on every pull request and every push to `main`, and prints the SHA-256 of the built page.
+5. **The build checks itself.** `npm test` builds the page and runs [`test/audit.mjs`](test/audit.mjs). It fails if a network or storage API appears in our code, if the page loads any external resource, if the CSP loosens or no longer matches the code, if the inlined libheif bundle differs from the pinned npm package, or if a Worker script or binding is added. The browser tests in [`test/e2e`](test/e2e) then load the built page in Chromium, Firefox and WebKit, with the production headers. They fail if the page makes any request, stores anything, names a download wrong, leaves a covered area visible at any angle, or writes metadata into a PDF or JPG. [GitHub Actions](.github/workflows/test.yml) runs both on every pull request and every push to `main`, and prints the SHA-256 of the built page. A [daily workflow](.github/workflows/prod-check.yml) checks that production serves exactly the page built from `main`.
 6. **The page shows it.** The top of the page shows how many network requests have happened since it loaded (it should stay at 0) and how many the CSP blocked. Further down, "How it works" explains the flow with two diagrams, and "Nothing is stored" lists what is kept where.
 7. **Compare the download with the source.** The offline copy is served as a plain download (`application/octet-stream`), so no edge feature can change it. Its SHA-256 must match the one `npm run build` prints, and the one in the CI log for the commit that is deployed:
 
@@ -54,13 +61,19 @@ The page shows these hints. The choice is yours:
 
 ```bash
 npm install
-npm test        # build + privacy audit
-npm run dev     # wrangler dev on http://localhost:8788
+npm test             # build + privacy audit
+npm run test:e2e     # browser tests in Chromium, Firefox and WebKit
+npm run dev          # wrangler dev on http://localhost:8788
+npm run check:prod   # compare the live site with your build (run npm run build first)
 ```
+
+The first `npm run test:e2e` needs the browsers: `npx playwright install chromium firefox webkit`. Node 22 or later.
 
 `src/` holds the template, the CSS and the JS. `build.mjs` inlines them into `dist/index.html`, computes the CSP hashes and writes `dist/_headers`. Don't edit `dist/` by hand.
 
-Deploy (maintainers): `npm run deploy` runs the build, the audit and `wrangler deploy`.
+Deploy (maintainers): `npm run deploy` runs the build, the audit and `wrangler deploy`. Then run `npm run check:prod`.
+
+Every change goes through a pull request: CI (audit and browser tests), CodeQL once the repository is public, and a review. Dependabot opens weekly updates for npm and the workflow actions, which are pinned by commit. Report security issues privately, as [SECURITY.md](SECURITY.md) explains.
 
 ## What Cloudflare adds at the edge
 
