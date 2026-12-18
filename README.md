@@ -9,6 +9,17 @@
 
 A small web page that prepares a copy of a Spanish ID card (DNI) before you send it to someone. It straightens the photo, turns it grayscale, lets you black out the numbers the recipient does not need, and covers the whole image with a watermark that says who the copy is for and why. The default text is "SOLO PARA VALIDACIÓN", followed by the recipient and the date, and every part of it can be edited.
 
+First you pick who the copy is for. Each profile sets the colour and the watermark, and lists what to cover and what to leave visible:
+
+| Profile | Colour | Watermark | Cover | Why |
+|---|---|---|---|---|
+| Bank or regulated firm | colour | light, "SOLO PARA IDENTIFICACIÓN" | the CAN only | Anti-money-laundering law (Ley 10/2010, RD 304/2014 art. 28) requires them to keep a full copy of your ID; covered or edited copies may be rejected. |
+| Hotel or car rental | grayscale | "SOLO PARA REGISTRO DE VIAJEROS" | CAN, equipment number, machine-readable zone | RD 933/2021 requires them to record your details, including the support number, but not to keep a copy. |
+| Rental, job or other company | grayscale | "SOLO PARA VALIDACIÓN" | CAN, support and equipment numbers, machine-readable zone, address, place of birth | No law requires them to keep a copy; the GDPR limits them to the data they need. |
+| Custom (default) | grayscale | "SOLO PARA VALIDACIÓN" | your choice | |
+
+This is general guidance, not legal advice. The profiles do not place the boxes for you: photos are framed differently, so you still draw them.
+
 **The image never leaves your device.** All the work happens in your browser. The hosted copy and the downloadable copy are the same file.
 
 Live at https://dni-protect.crafted4ai.com. The offline copy is at https://dni-protect.crafted4ai.com/proteger-dni.

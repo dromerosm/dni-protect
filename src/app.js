@@ -13,6 +13,52 @@ const I18N = {
   es: {
     title: 'Proteger DNI',
     docTitle: 'Proteger DNI: tacha y pon marca de agua sin subir nada | Crafted4AI',
+    profileTitle: '1. ¿Para quién es la copia?',
+    profileHelp: 'Cada destinatario necesita datos distintos. Al elegir uno se ajustan el color y la marca de agua, y verás qué conviene tachar.',
+    coverTitle: 'Tacha',
+    keepTitle: 'Deja visible',
+    purposeId: 'SOLO PARA IDENTIFICACIÓN',
+    purposeGuests: 'SOLO PARA REGISTRO DE VIAJEROS',
+    profiles: {
+      custom: {
+        name: 'Personalizado',
+        note: 'Elige tú qué tachar y cómo es la marca de agua.',
+        cover: [
+          'El CAN: 6 dígitos abajo a la derecha del anverso. Permite leer el chip por NFC.',
+          'El número de soporte (anverso). También aparece en la primera línea de la zona de lectura mecánica del reverso.',
+          'El número de equipo (reverso).',
+          'La zona de lectura mecánica repite número, nombre y fecha de nacimiento. Tacharla puede hacer que el destinatario rechace la copia: decide según lo que te pidan.',
+        ],
+        keep: [],
+      },
+      bank: {
+        name: 'Banco o entidad regulada',
+        note: 'Bancos, aseguradoras, notarios, inmobiliarias o plataformas de criptomonedas tienen que identificarte y guardar una copia de tu documento (Ley 10/2010 de prevención del blanqueo y RD 304/2014, art. 28). Si la copia tiene datos tapados o está retocada, pueden rechazarla. Por eso este perfil deja el color y pone una marca de agua suave. Si el alta es online con selfie o videollamada, usa su aplicación: esta copia no sirve ahí.',
+        cover: ['El CAN: 6 dígitos abajo a la derecha del anverso. Solo sirve para leer el chip y no lo necesitan.'],
+        keep: ['Nombre y apellidos, número de DNI, número de soporte, foto, firma, fechas y la zona de lectura mecánica: todo lo que necesitan para comprobar que el documento es válido.'],
+      },
+      hotel: {
+        name: 'Hotel o alquiler de coche',
+        note: 'El RD 933/2021 obliga a hoteles, apartamentos turísticos y empresas de alquiler de coches a registrar tus datos, incluido el número de soporte. No les obliga a guardar una copia del DNI: puedes ofrecer que copien los datos o enseñarlo en persona.',
+        cover: [
+          'El CAN: 6 dígitos abajo a la derecha del anverso.',
+          'El número de equipo (reverso).',
+          'La zona de lectura mecánica del reverso: repite datos que ya se ven en el resto del documento.',
+        ],
+        keep: ['Nombre y apellidos, sexo, número de DNI, número de soporte, nacionalidad, fecha de nacimiento y domicilio.'],
+      },
+      other: {
+        name: 'Alquiler, trabajo u otra empresa',
+        note: 'Un casero, una empresa o un gimnasio no tienen ninguna ley que les obligue a guardar una copia de tu DNI. El RGPD les exige pedir solo los datos que necesitan, y muchas veces basta con verlo o con apuntar el nombre y el número. Pregunta qué necesitan de verdad.',
+        cover: [
+          'El CAN: 6 dígitos abajo a la derecha del anverso.',
+          'El número de soporte (anverso) y el número de equipo (reverso).',
+          'La zona de lectura mecánica del reverso.',
+          'El domicilio y el lugar de nacimiento, y los nombres de los padres si aparecen.',
+        ],
+        keep: ['Nombre y apellidos, número de DNI y foto.'],
+      },
+    },
     offline: 'Descargar versión offline',
     langBtn: 'English',
     heroEyebrow: 'Herramienta · todo en tu navegador',
@@ -23,24 +69,20 @@ const I18N = {
     privacy: 'Todo se procesa en tu navegador. La imagen no se sube a ningún servidor: la página bloquea cualquier conexión de red.',
     netLabel: 'Peticiones de red desde que cargó la página:',
     blockedLabel: 'intentos bloqueados:',
-    step1: '1. Carga las fotos',
+    step1: '2. Carga las fotos',
     front: 'Anverso',
     back: 'Reverso',
     dropHint: 'Haz clic o arrastra una imagen',
-    step2: '2. Tacha los datos que no hacen falta',
+    step2: '3. Tacha los datos que no hacen falta',
     drawHelp: 'La foto se endereza sola al cargarla; puedes ajustarlo con el control. Después, arrastra sobre la imagen para dibujar un rectángulo negro.',
     tipsTitle: '¿Qué conviene tachar?',
-    tip1: 'El CAN: 6 dígitos abajo a la derecha del anverso. Permite leer el chip por NFC.',
-    tip2: 'El número de soporte (anverso). También aparece en la primera línea de la zona de lectura mecánica del reverso.',
-    tip3: 'El número de equipo (reverso).',
-    tip4: 'La zona de lectura mecánica repite número, nombre y fecha de nacimiento. Tacharla puede hacer que el destinatario rechace la copia: decide según lo que te pidan.',
     rotate: 'Girar 90°',
     straighten: 'Enderezar',
     autoStraight: 'Automático',
     undo: 'Deshacer',
     clear: 'Borrar tachones',
     gray: 'Escala de grises',
-    step3: '3. Marca de agua',
+    step3: '4. Marca de agua',
     purpose: 'Finalidad',
     purposeDefault: 'SOLO PARA VALIDACIÓN',
     recipient: 'Destinatario',
@@ -49,7 +91,7 @@ const I18N = {
     opacity: 'Opacidad',
     size: 'Tamaño del texto',
     wmPreview: 'Texto:',
-    step4: '4. Descarga',
+    step4: '5. Descarga',
     dlPdf: 'Descargar PDF (las dos caras)',
     dlFront: 'JPG anverso',
     dlBack: 'JPG reverso',
@@ -70,6 +112,52 @@ const I18N = {
   en: {
     title: 'Protect your ID card',
     docTitle: 'Protect your ID card: redact and watermark, nothing uploaded | Crafted4AI',
+    profileTitle: '1. Who is the copy for?',
+    profileHelp: 'Each recipient needs different data. Picking one sets the colour and the watermark, and shows what to cover.',
+    coverTitle: 'Cover',
+    keepTitle: 'Leave visible',
+    purposeId: 'FOR IDENTIFICATION ONLY',
+    purposeGuests: 'FOR GUEST REGISTRATION ONLY',
+    profiles: {
+      custom: {
+        name: 'Custom',
+        note: 'You choose what to cover and how the watermark looks.',
+        cover: [
+          'The CAN: 6 digits at the bottom right of the front. It lets anyone read the chip over NFC.',
+          'The support number (front). It also appears in the first line of the machine-readable zone on the back.',
+          'The equipment number (back).',
+          'The machine-readable zone repeats the number, name and date of birth. Covering it may make the recipient reject the copy: decide based on what they asked for.',
+        ],
+        keep: [],
+      },
+      bank: {
+        name: 'Bank or regulated firm',
+        note: 'Banks, insurers, notaries, estate agents and crypto platforms must identify you and keep a copy of your document (Spanish anti-money-laundering law: Ley 10/2010 and RD 304/2014, art. 28). If data is covered or the copy looks edited, they may reject it. So this profile keeps the colour and uses a light watermark. If you sign up online with a selfie or a video call, use their app: this copy does not work there.',
+        cover: ['The CAN: 6 digits at the bottom right of the front. It is only used to read the chip, and they do not need it.'],
+        keep: ['Name, ID number, support number, photo, signature, dates and the machine-readable zone: everything they need to check the document is valid.'],
+      },
+      hotel: {
+        name: 'Hotel or car rental',
+        note: 'RD 933/2021 requires hotels, holiday flats and car rental firms to record your details, including the support number. It does not require them to keep a copy of your ID: you can offer to let them copy the details, or show it in person.',
+        cover: [
+          'The CAN: 6 digits at the bottom right of the front.',
+          'The equipment number (back).',
+          'The machine-readable zone on the back: it repeats data that is already visible elsewhere.',
+        ],
+        keep: ['Name, sex, ID number, support number, nationality, date of birth and address.'],
+      },
+      other: {
+        name: 'Rental, job or other company',
+        note: 'A landlord, an employer or a gym has no law that requires them to keep a copy of your ID. The GDPR says they may ask only for the data they need, and often seeing it or noting your name and number is enough. Ask what they really need.',
+        cover: [
+          'The CAN: 6 digits at the bottom right of the front.',
+          'The support number (front) and the equipment number (back).',
+          'The machine-readable zone on the back.',
+          'Your address and place of birth, and your parents\' names if they appear.',
+        ],
+        keep: ['Name, ID number and photo.'],
+      },
+    },
     offline: 'Download offline version',
     langBtn: 'Español',
     heroEyebrow: 'A tool · all in your browser',
@@ -80,24 +168,20 @@ const I18N = {
     privacy: 'Everything is processed in your browser. The image is never uploaded: the page blocks every network connection.',
     netLabel: 'Network requests since the page loaded:',
     blockedLabel: 'blocked attempts:',
-    step1: '1. Load the photos',
+    step1: '2. Load the photos',
     front: 'Front',
     back: 'Back',
     dropHint: 'Click or drop an image',
-    step2: '2. Cover what the recipient does not need',
+    step2: '3. Cover what the recipient does not need',
     drawHelp: 'The photo is straightened when it loads; you can adjust it with the slider. Then drag over the image to draw a black box.',
     tipsTitle: 'What should I cover?',
-    tip1: 'The CAN: 6 digits at the bottom right of the front. It lets anyone read the chip over NFC.',
-    tip2: 'The support number (front). It also appears in the first line of the machine-readable zone on the back.',
-    tip3: 'The equipment number (back).',
-    tip4: 'The machine-readable zone repeats the number, name and date of birth. Covering it may make the recipient reject the copy: decide based on what they asked for.',
     rotate: 'Rotate 90°',
     straighten: 'Straighten',
     autoStraight: 'Automatic',
     undo: 'Undo',
     clear: 'Clear boxes',
     gray: 'Grayscale',
-    step3: '3. Watermark',
+    step3: '4. Watermark',
     purpose: 'Purpose',
     purposeDefault: 'FOR VALIDATION ONLY',
     recipient: 'Recipient',
@@ -106,7 +190,7 @@ const I18N = {
     opacity: 'Opacity',
     size: 'Text size',
     wmPreview: 'Text:',
-    step4: '4. Download',
+    step4: '5. Download',
     dlPdf: 'Download PDF (both sides)',
     dlFront: 'Front JPG',
     dlBack: 'Back JPG',
@@ -130,12 +214,23 @@ const $ = (id) => document.getElementById(id);
 let lang = (navigator.language || 'en').toLowerCase().startsWith('es') ? 'es' : 'en';
 const t = (key) => I18N[lang][key];
 
+// What each recipient profile changes. Texts live in I18N[lang].profiles.
+const PROFILES = {
+  custom: { gray: true, purposeKey: 'purposeDefault', opacity: 0.35, size: 3.5 },
+  bank: { gray: false, purposeKey: 'purposeId', opacity: 0.2, size: 3 },
+  hotel: { gray: true, purposeKey: 'purposeGuests', opacity: 0.3, size: 3.5 },
+  other: { gray: true, purposeKey: 'purposeDefault', opacity: 0.35, size: 3.5 },
+};
+
 const newSide = () => ({ bitmap: null, rotation: 0, fine: 0, autoFine: 0, base: null, rects: [], fileName: '' });
 const state = {
   active: 'front',
   gray: true,
   sides: { front: newSide(), back: newSide() },
-  wm: { purpose: '', recipient: '', date: '', opacity: 0.35, size: 3.5 },
+  profile: 'custom',
+  // purposeKey names the I18N string the purpose came from, so it can follow a
+  // language switch; it is cleared as soon as the user types their own text.
+  wm: { purpose: '', purposeKey: 'purposeDefault', recipient: '', date: '', opacity: 0.35, size: 3.5 },
   drag: null,
   blocked: 0,
 };
@@ -160,11 +255,55 @@ function applyLang(first) {
     if (s.fileName) $(`hint-${key}`).textContent = s.fileName;
   }
   // Swap the default purpose and date only if the user has not edited them.
-  const other = I18N[lang === 'es' ? 'en' : 'es'];
-  if (first || state.wm.purpose === other.purposeDefault) state.wm.purpose = t('purposeDefault');
+  if (state.wm.purposeKey) state.wm.purpose = t(state.wm.purposeKey);
   if (first || state.wm.date === state.wm.autoDate) { state.wm.date = defaultDate(); state.wm.autoDate = state.wm.date; }
   $('wm-purpose').value = state.wm.purpose;
   $('wm-date').value = state.wm.date;
+  renderProfile();
+  updateWmText();
+  redraw();
+}
+
+// ---------- recipient profiles ----------
+function fillList(id, items) {
+  const ul = $(id);
+  ul.replaceChildren(...items.map((x) => { const li = document.createElement('li'); li.textContent = x; return li; }));
+  ul.hidden = !items.length;
+  $(`${id}-title`).hidden = !items.length;
+  // The two profile lists sit in columns: hide the empty column itself.
+  if (ul.parentElement.tagName === 'DIV') ul.parentElement.hidden = !items.length;
+}
+
+function renderProfile() {
+  const p = t('profiles')[state.profile];
+  for (const key of Object.keys(PROFILES)) {
+    const b = $(`profile-${key}`);
+    b.textContent = t('profiles')[key].name;
+    b.setAttribute('aria-checked', String(key === state.profile));
+  }
+  $('profile-note').textContent = p.note;
+  fillList('profile-cover', p.cover);
+  fillList('profile-keep', p.keep);
+  fillList('tips-list', p.cover);
+}
+
+function setProfile(key) {
+  const p = PROFILES[key];
+  state.profile = key;
+  state.wm.purposeKey = p.purposeKey;
+  state.wm.purpose = t(p.purposeKey);
+  state.wm.opacity = p.opacity;
+  state.wm.size = p.size;
+  $('wm-purpose').value = state.wm.purpose;
+  $('wm-opacity').value = String(Math.round(p.opacity * 100));
+  $('wm-size').value = String(p.size);
+  if (state.gray !== p.gray) {
+    state.gray = p.gray;
+    $('gray').checked = p.gray;
+    buildBase(state.sides.front);
+    buildBase(state.sides.back);
+  }
+  renderProfile();
   updateWmText();
   redraw();
 }
@@ -613,6 +752,7 @@ function wireWatermark() {
     });
   };
   bind('wm-purpose', 'purpose');
+  $('wm-purpose').addEventListener('input', () => { state.wm.purposeKey = null; });
   bind('wm-recipient', 'recipient');
   bind('wm-date', 'date');
   bind('wm-opacity', 'opacity', (v) => Number(v) / 100);
@@ -777,6 +917,7 @@ function init() {
     buildBase(state.sides.back);
     redraw();
   });
+  for (const key of Object.keys(PROFILES)) $(`profile-${key}`).addEventListener('click', () => setProfile(key));
   $('dl-pdf').addEventListener('click', () => exportPdf().catch((e) => showError(String(e))));
   $('dl-front').addEventListener('click', () => exportJpeg('front').catch((e) => showError(String(e))));
   $('dl-back').addEventListener('click', () => exportJpeg('back').catch((e) => showError(String(e))));
