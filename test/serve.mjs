@@ -5,7 +5,8 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 
-const root = new URL('../dist/', import.meta.url).pathname;
+// ROOT lets the auto-redact prototype (proto/dist) reuse this server.
+const root = process.env.ROOT ? new URL(process.env.ROOT, `file://${process.cwd()}/`).pathname : new URL('../dist/', import.meta.url).pathname;
 const port = Number(process.env.PORT || 8790);
 
 // Parse dist/_headers: "path" lines, then indented "Name: value" lines.
@@ -25,8 +26,9 @@ function parseHeaders(text) {
 const matches = (pattern, path) => pattern === path || (pattern.endsWith('*') && path.startsWith(pattern.slice(0, -1)));
 const types = { '.png': 'image/png', '.xml': 'application/xml', '.html': 'text/html; charset=utf-8', '.txt': 'text/plain; charset=utf-8' };
 
-const rules = parseHeaders(await readFile(join(root, '_headers'), 'utf8'));
 createServer(async (req, res) => {
+  // Read _headers on every request, so a rebuild needs no server restart.
+  const rules = parseHeaders(await readFile(join(root, '_headers'), 'utf8'));
   const path = new URL(req.url, 'http://x').pathname;
   const file = path === '/' ? 'index.html' : normalize(path).replace(/^\/+/, '');
   if (file.startsWith('..') || file === '_headers') { res.writeHead(404).end(); return; }
