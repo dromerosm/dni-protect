@@ -51,6 +51,20 @@ const urls = own.replace(/http:\/\/www\.w3\.org\/2000\/svg/g, '').match(/https?:
 // Metadata URLs: read by search engines and link previews, never fetched by the page.
 const metaLinks = ['https://dni-protect.crafted4ai.com/', 'https://dni-protect.crafted4ai.com/og-image.png', 'https://schema.org'];
 const allowedLinks = [...metaLinks, 'https://github.com/catdad-experiments/libheif-js', 'https://github.com/strukturag/libheif', 'https://github.com/dromerosm/dni-protect', 'https://dni-protect.crafted4ai.com/proteger-dni', 'https://crafted4ai.com/'];
+// Legal sources cited by the recipient profiles: plain links that open in a new
+// tab (so the photo in this tab is not lost) and send no referrer.
+const legalLinks = [
+  'https://www.boe.es/buscar/act.php?id=BOE-A-2010-6737#a3',
+  'https://www.boe.es/buscar/act.php?id=BOE-A-2010-6737#a25',
+  'https://www.boe.es/buscar/act.php?id=BOE-A-2014-4742#a6',
+  'https://www.boe.es/buscar/act.php?id=BOE-A-2014-4742#a28',
+  'https://www.boe.es/buscar/act.php?id=BOE-A-2021-17461#a5',
+  'https://www.boe.es/buscar/act.php?id=BOE-A-2021-17461#ai',
+  'https://www.boe.es/buscar/act.php?id=BOE-A-2021-17461#ai-2',
+  'https://www.boe.es/buscar/doc.php?id=DOUE-L-2016-80807',
+];
+allowedLinks.push(...legalLinks);
+for (const u of legalLinks) check(own.includes(`<a href="${u}" rel="noreferrer noopener" target="_blank">`), `legal source ${u} is not a plain noreferrer link in a new tab`);
 for (const u of urls) check(allowedLinks.includes(u), `dist/index.html references ${u}`);
 for (const u of allowedLinks.filter((x) => x.startsWith('https://github.com/'))) check(own.includes(`<a href="${u}" rel="noreferrer noopener"`), `link ${u} is not a plain noreferrer <a>`);
 // The hosted page's own URL appears only as text inside <code> (a command to check the download).

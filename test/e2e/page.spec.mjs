@@ -191,7 +191,15 @@ test('recipient profiles set colour, watermark and what to cover', async ({ page
   await page.locator('#profile-hotel').click();
   await expect(page.locator('#gray')).toBeChecked();
   await expect(page.locator('#wm-purpose')).toHaveValue('SOLO PARA REGISTRO DE VIAJEROS');
-  await expect(page.locator('#profile-keep')).toContainText('número de soporte');
+  await expect(page.locator('#profile-keep')).toContainText('Para un hotel, también el número de soporte');
+  const hotelRefs = page.locator('[data-profile="hotel"]');
+  await expect(hotelRefs).toBeVisible();
+  await expect(page.locator('[data-profile="bank"]')).toBeHidden();
+  await expect(hotelRefs.locator('a')).toHaveCount(3);
+  for (const a of await hotelRefs.locator('a').all()) {
+    await expect(a).toHaveAttribute('rel', 'noreferrer noopener');
+    await expect(a).toHaveAttribute('target', '_blank');
+  }
   await page.locator('#lang').click();
   await expect(page.locator('#wm-purpose')).toHaveValue('FOR GUEST REGISTRATION ONLY');
   await expect(page.locator('#profile-hotel')).toHaveText('Hotel or car rental');
@@ -200,6 +208,7 @@ test('recipient profiles set colour, watermark and what to cover', async ({ page
   await expect(page.locator('#wm-purpose')).toHaveValue('ONLY FOR ACME');
   await page.locator('#profile-custom').click();
   await expect(page.locator('#profile-keep')).toBeHidden();
+  await expect(page.locator('[data-profile]:visible')).toHaveCount(0);
   await expect(page.locator('#wm-purpose')).toHaveValue('SOLO PARA VALIDACIÓN');
   expect(requests).toEqual([new URL('/', page.url()).href]);
 });
