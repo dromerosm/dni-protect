@@ -28,12 +28,15 @@ export const csp = [
 const html = tpl
   .replace('{{CSP}}', () => csp)
   .replace('{{STYLE}}', () => css)
-  .replace('{{HEIF_VERSION}}', () => heifVersion)
+  .replaceAll('{{HEIF_VERSION}}', () => heifVersion)
   .replace('{{HEIF}}', () => heif)
   .replace('{{SCRIPT}}', () => js);
 
 // Headers only reach the hosted copy; the meta CSP above also protects the
-// downloaded file. frame-ancestors only works as a header.
+// downloaded file. frame-ancestors and sandbox only work as a header. The
+// sandbox (no allow-same-origin) gives the page an opaque origin, so the
+// browser refuses it cookies, localStorage, sessionStorage, IndexedDB and the
+// Cache API. allow-downloads keeps the PDF/JPG and offline-copy downloads.
 const headers = `/proteger-dni
   ! Content-Type
   Content-Type: application/octet-stream
@@ -41,7 +44,7 @@ const headers = `/proteger-dni
   Cache-Control: no-transform
 
 /*
-  Content-Security-Policy: ${csp}; frame-ancestors 'none'
+  Content-Security-Policy: ${csp}; frame-ancestors 'none'; sandbox allow-scripts allow-downloads
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   Cross-Origin-Opener-Policy: same-origin

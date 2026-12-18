@@ -1,0 +1,32 @@
+# Builds the page and runs the privacy audit (test/audit.mjs) on every pull
+# request and every push to main. The audit fails if network code, an
+# external resource, a looser CSP, a changed libheif bundle, a Worker script
+# or a binding appears.
+name: test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: lts/*
+          cache: npm
+      # Install scripts are not needed to build or audit (they only fetch
+      # wrangler's local runtime), so skip them.
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - name: Print the SHA-256 of the built page
+        run: sha256sum dist/index.html

@@ -41,9 +41,11 @@ check(scripts[1] === js, 'second <script> is not src/app.js');
 const own = html.replace(heif, '');
 check(!/\ssrc\s*=/.test(own), 'dist/index.html has a src= attribute');
 const urls = own.replace(/http:\/\/www\.w3\.org\/2000\/svg/g, '').match(/https?:\/\/[^\s"'<>)]+/g) || [];
-const allowedLinks = ['https://github.com/catdad-experiments/libheif-js', 'https://github.com/strukturag/libheif'];
+const allowedLinks = ['https://github.com/catdad-experiments/libheif-js', 'https://github.com/strukturag/libheif', 'https://github.com/dromerosm/dni-protect', 'https://dni-protect.crafted4ai.com/proteger-dni'];
 for (const u of urls) check(allowedLinks.includes(u), `dist/index.html references ${u}`);
-for (const u of allowedLinks) check(new RegExp(`<a href="${u}" rel="noreferrer noopener">`).test(own), `link ${u} is not a plain noreferrer <a>`);
+for (const u of allowedLinks.filter((x) => x.startsWith('https://github.com/'))) check(new RegExp(`<a href="${u}" rel="noreferrer noopener"`).test(own), `link ${u} is not a plain noreferrer <a>`);
+// The hosted page's own URL appears only as text inside <code> (a command to check the download).
+check(!/href="https:\/\/dni-protect/.test(own), 'the page links to its own host with an absolute URL');
 check(!/<form/i.test(html), 'dist/index.html contains a <form>');
 check(!/<(iframe|object|embed|link\s+rel=["']?(preload|prefetch|preconnect|dns-prefetch|stylesheet))/i.test(html), 'dist/index.html loads extra resources');
 
@@ -62,6 +64,9 @@ for (const policy of [meta && meta[1], (headers.match(/Content-Security-Policy: 
   check(!/unsafe-inline|'unsafe-eval'|unsafe-hashes|\*/.test(policy), 'CSP has a wildcard, unsafe-inline, unsafe-eval or unsafe-hashes');
 }
 check(headers.includes("frame-ancestors 'none'"), "_headers lacks frame-ancestors 'none'");
+// Sandbox without allow-same-origin: opaque origin, so no cookies or storage.
+const sandbox = (headers.match(/Content-Security-Policy: .*; sandbox ([^;\n]+)/) || [])[1];
+check(sandbox === 'allow-scripts allow-downloads', `CSP header sandbox must be exactly "allow-scripts allow-downloads", got "${sandbox}"`);
 
 // 5. Hosting runs no code: assets only, no Worker script, no bindings.
 const cfg = wrangler.replace(/^\s*\/\/.*$/gm, '');

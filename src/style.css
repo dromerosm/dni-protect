@@ -31,6 +31,9 @@ h2{font-size:1.05rem;margin:0 0 .75rem}
 .tab{font:inherit;padding:.4rem .9rem;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--fg);cursor:pointer}
 .tab[aria-selected=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
 .tab:disabled{opacity:.4;cursor:not-allowed}
+.straight{display:flex;align-items:center;gap:.4rem;font-size:.92rem}
+.straight input{width:140px}
+.straight output{min-width:3.2em;font-variant-numeric:tabular-nums}
 .check{display:flex;align-items:center;gap:.35rem;font-size:.92rem}
 .stage{background:repeating-conic-gradient(var(--line) 0 25%,transparent 0 50%) 0 0/16px 16px;border-radius:8px;padding:.5rem;text-align:center}
 #preview{max-width:100%;max-height:70vh;touch-action:none;cursor:crosshair;display:inline-block;vertical-align:middle}
@@ -44,4 +47,31 @@ h2{font-size:1.05rem;margin:0 0 .75rem}
 footer a{color:var(--accent)}
 .credits{font-size:.8rem}
 footer{max-width:960px;margin:0 auto;padding:0 1.25rem 2rem;color:var(--muted);font-size:.88rem}
+h3{font-size:.98rem;margin:1.25rem 0 .5rem}
+.about p{margin:.5rem 0}
+.tech{margin:.5rem 0;padding-left:1.25rem}
+.tech li{margin:.35rem 0}
+code{font:.85em ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:0 .25em;word-break:break-word}
+.about a{color:var(--accent)}
+.diagram{width:100%;height:auto;margin:.5rem 0;display:block}
+.diagram text{fill:var(--fg);text-anchor:middle;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.diagram .d-t{font-size:14px;font-weight:600}
+.diagram .d-s{font-size:11.5px;fill:var(--muted)}
+.diagram .d-red{fill:var(--err)}
+.diagram .d-end{text-anchor:end}
+.diagram .d-start{text-anchor:start}
+.diagram .d-heads path{fill:var(--muted)}
+.diagram .d-srv{fill:var(--bg);stroke:var(--muted);stroke-width:1.5}
+.diagram .d-dev{fill:none;stroke:var(--accent);stroke-width:2;stroke-dasharray:6 4}
+.diagram .d-steps rect{fill:var(--bg);stroke:var(--line);stroke-width:1.5}
+.diagram .d-arrows path{fill:none;stroke:var(--muted);stroke-width:2;marker-end:none}
+.diagram .d-ok{stroke:var(--accent);stroke-width:2.5}
+.diagram .d-okh{fill:var(--accent)}
+.diagram .d-no{stroke:var(--err);stroke-width:2.5;stroke-dasharray:5 4}
+.diagram .d-x{stroke:var(--err);stroke-width:3;fill:none}
+.diagram .d-l1{fill:var(--bg);stroke:var(--line);stroke-width:1.5}
+.diagram .d-l2{fill:var(--card);stroke:var(--line);stroke-width:1.5}
+.diagram .d-l3{fill:var(--bg);stroke:var(--line);stroke-width:1.5}
+.diagram .d-l4{fill:var(--card);stroke:var(--accent);stroke-width:1.5}
+.diagram .d-core{fill:var(--accent);opacity:.18;stroke:var(--accent)}
 [hidden]{display:none!important}

@@ -1,6 +1,6 @@
 # dni-protect
 
-A small web page that prepares a copy of a Spanish ID card (DNI) before you send it to someone. It turns the photo grayscale, lets you black out the numbers the recipient does not need, and covers the whole image with a watermark that says who the copy is for and why. The default text is "SOLO PARA VALIDACIÓN", followed by the recipient and the date, and every part of it can be edited.
+A small web page that prepares a copy of a Spanish ID card (DNI) before you send it to someone. It straightens the photo, turns it grayscale, lets you black out the numbers the recipient does not need, and covers the whole image with a watermark that says who the copy is for and why. The default text is "SOLO PARA VALIDACIÓN", followed by the recipient and the date, and every part of it can be edited.
 
 **The image never leaves your device.** All the work happens in your browser. The hosted copy and the downloadable copy are the same file.
 
@@ -20,9 +20,11 @@ You can check this yourself, in eight ways:
    - `script-src` and `style-src` are pinned to the SHA-256 hashes of the inline code, so no other script can run, not even one injected by a proxy. `'wasm-unsafe-eval'` lets the HEIC decoder compile WebAssembly. It does not allow `eval()` or `new Function()`.
 
    The `<meta>` copy keeps the downloaded file just as locked down when it is opened from disk.
-5. **The build checks itself.** `npm test` builds the page and runs [`test/audit.mjs`](test/audit.mjs). It fails if a network API appears in our code, if the page loads any external resource, if the CSP loosens or no longer matches the code, if the inlined libheif bundle differs from the pinned npm package, or if a Worker script or binding is added.
-6. **The page shows it.** The top of the page shows how many network requests have happened since it loaded (it should stay at 0) and how many the CSP blocked.
-7. **Compare the download with the source.** The offline copy is served as a plain download (`application/octet-stream`), so no edge feature can change it. Its SHA-256 must match the one `npm run build` prints:
+
+   The header adds `frame-ancestors 'none'` and `sandbox allow-scripts allow-downloads`, which only work as a header. The sandbox gives the page an opaque origin (`null`), so the browser refuses it cookies, localStorage, sessionStorage, IndexedDB and the Cache API. Downloads still work.
+5. **The build checks itself.** `npm test` builds the page and runs [`test/audit.mjs`](test/audit.mjs). It fails if a network or storage API appears in our code, if the page loads any external resource, if the CSP or the sandbox loosens or no longer matches the code, if the inlined libheif bundle differs from the pinned npm package, or if a Worker script or binding is added. [GitHub Actions](.github/workflows/test.yml) runs it on every pull request and every push to `main`, and prints the SHA-256 of the built page.
+6. **The page shows it.** The top of the page shows how many network requests have happened since it loaded (it should stay at 0) and how many the CSP blocked. Further down, "How it works" explains the flow with two diagrams, and "Nothing is stored" lists what is kept where and shows whether the sandbox is on.
+7. **Compare the download with the source.** The offline copy is served as a plain download (`application/octet-stream`), so no edge feature can change it. Its SHA-256 must match the one `npm run build` prints, and the one in the CI log for the commit that is deployed:
 
    ```bash
    curl -s https://dni-protect.crafted4ai.com/proteger-dni | shasum -a 256
@@ -45,7 +47,8 @@ The page shows these hints. The choice is yours:
 - Input is images only: JPG, PNG, WebP and HEIC. PDFs are not read yet, because that would need a PDF renderer such as pdf.js.
 - The page weighs about 2 MB (about 700 KB compressed), almost all of it the HEIC decoder.
 - Output is capped at 1600 px on the long side.
-- There is no automatic detection: you draw the boxes yourself.
+- Straightening fixes rotation only (up to 20° either way), not perspective. It looks for long straight lines (card edges, lines of text) with a projection profile on an 800 px copy, which takes about 20 ms. If it finds too few, it leaves the photo as it is. A slider adjusts it by hand. Turning the image crops the corners a little, so no white wedges appear (about 3% at 2°).
+- There is no automatic detection of the fields: you draw the boxes yourself.
 
 ## Develop
 

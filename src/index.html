@@ -44,7 +44,7 @@
 
   <section class="card" id="editor" hidden>
     <h2 data-i18n="step2">2. Tacha los datos que no hacen falta</h2>
-    <p class="help" data-i18n="drawHelp">Arrastra sobre la imagen para dibujar un rectángulo negro.</p>
+    <p class="help" data-i18n="drawHelp">La foto se endereza sola al cargarla; puedes ajustarlo con el control. Después, arrastra sobre la imagen para dibujar un rectángulo negro.</p>
     <details class="tips">
       <summary data-i18n="tipsTitle">¿Qué conviene tachar?</summary>
       <ul>
@@ -60,6 +60,8 @@
         <button type="button" class="tab" id="tab-back" data-i18n="back">Reverso</button>
       </div>
       <div class="tools">
+        <label class="straight"><span data-i18n="straighten">Enderezar</span> <input type="range" id="fine" min="-20" max="20" step="0.1" value="0"> <output id="fine-val">0.0°</output></label>
+        <button type="button" class="btn" id="auto-straight" data-i18n="autoStraight">Automático</button>
         <button type="button" class="btn" id="rotate" data-i18n="rotate">Girar 90°</button>
         <button type="button" class="btn" id="undo" data-i18n="undo">Deshacer</button>
         <button type="button" class="btn" id="clear" data-i18n="clear">Borrar tachones</button>
@@ -91,9 +93,158 @@
     <p class="help" data-i18n="exportHelp">El resultado se genera de nuevo a partir de los píxeles: lo tachado no se puede recuperar y no lleva metadatos de la foto original (EXIF, GPS).</p>
     <p class="help" id="timing"></p>
   </section>
+
+  <section class="card about" id="como-funciona" data-lang="es">
+    <h2>Cómo funciona</h2>
+    <p>Esta página prepara una copia de tu DNI para enviarla a alguien: la endereza, la pasa a escala de grises, tapa con negro lo que no deben ver y le pone una marca de agua con quién la recibe, para qué y cuándo. <strong>Todo ocurre dentro de tu navegador.</strong> El servidor solo te entrega esta página, una vez; después no vuelve a hablar con nadie.</p>
+    <svg class="diagram" viewBox="0 0 760 330" role="img" aria-labelledby="d1es">
+      <title id="d1es">Flujo: Cloudflare entrega la página una vez; la imagen se procesa solo en el navegador y no vuelve nada al servidor</title>
+      <rect class="d-srv" x="210" y="8" width="340" height="52" rx="8"/>
+      <text class="d-t" x="380" y="30">Cloudflare: solo sirve ficheros estáticos</text>
+      <text class="d-s" x="380" y="48">sin código de servidor, sin base de datos</text>
+      <line class="d-ok" x1="320" y1="62" x2="320" y2="104"/><path class="d-okh" d="M313 96 L320 108 L327 96 Z"/>
+      <text class="d-s d-end" x="310" y="88">esta página, una vez</text>
+      <line class="d-no" x1="440" y1="104" x2="440" y2="64"/>
+      <path class="d-x" d="M430 76 L450 96 M450 76 L430 96"/>
+      <text class="d-s d-red d-start" x="460" y="88">nada de vuelta (CSP)</text>
+      <rect class="d-dev" x="8" y="110" width="744" height="212" rx="10"/>
+      <text class="d-t" x="380" y="134">Tu navegador, en tu dispositivo</text>
+      <g class="d-steps">
+        <rect x="24" y="150" width="160" height="56" rx="6"/><text class="d-t" x="104" y="174">Tu foto</text><text class="d-s" x="104" y="192">JPG, PNG, WebP, HEIC</text>
+        <rect x="208" y="150" width="160" height="56" rx="6"/><text class="d-t" x="288" y="174">Decodificar</text><text class="d-s" x="288" y="192">HEIC con libheif (WASM)</text>
+        <rect x="392" y="150" width="160" height="56" rx="6"/><text class="d-t" x="472" y="174">Enderezar</text><text class="d-s" x="472" y="192">perfil de proyección</text>
+        <rect x="576" y="150" width="160" height="56" rx="6"/><text class="d-t" x="656" y="174">Escala de grises</text><text class="d-s" x="656" y="192">máx. 1600 px</text>
+        <rect x="576" y="246" width="160" height="56" rx="6"/><text class="d-t" x="656" y="270">Tachones</text><text class="d-s" x="656" y="288">negro sólido</text>
+        <rect x="392" y="246" width="160" height="56" rx="6"/><text class="d-t" x="472" y="270">Marca de agua</text><text class="d-s" x="472" y="288">texto en diagonal</text>
+        <rect x="208" y="246" width="160" height="56" rx="6"/><text class="d-t" x="288" y="270">Exportar</text><text class="d-s" x="288" y="288">PDF o JPG, sin EXIF</text>
+        <rect x="24" y="246" width="160" height="56" rx="6"/><text class="d-t" x="104" y="270">Tu disco</text><text class="d-s" x="104" y="288">carpeta de descargas</text>
+      </g>
+      <g class="d-arrows">
+        <path d="M184 178 H200"/><path d="M368 178 H384"/><path d="M552 178 H568"/><path d="M656 206 V238"/><path d="M576 274 H560"/><path d="M392 274 H376"/><path d="M208 274 H192"/>
+      </g>
+      <g class="d-heads">
+        <path d="M200 172 L208 178 L200 184 Z"/><path d="M384 172 L392 178 L384 184 Z"/><path d="M568 172 L576 178 L568 184 Z"/><path d="M650 238 L656 246 L662 238 Z"/><path d="M560 268 L552 274 L560 280 Z"/><path d="M376 268 L368 274 L376 280 Z"/><path d="M192 268 L184 274 L192 280 Z"/>
+      </g>
+    </svg>
+    <h3>Cuatro barreras, una dentro de otra</h3>
+    <svg class="diagram" viewBox="0 0 760 270" role="img" aria-labelledby="d2es">
+      <title id="d2es">Capas de protección alrededor de la imagen</title>
+      <rect class="d-l1" x="8" y="8" width="744" height="254" rx="14"/>
+      <text class="d-t" x="380" y="32">1 · Alojamiento sin código: Cloudflare solo entrega ficheros</text>
+      <rect class="d-l2" x="48" y="44" width="664" height="208" rx="12"/>
+      <text class="d-t" x="380" y="68">2 · CSP: connect-src 'none', form-action 'none', scripts fijados por hash</text>
+      <rect class="d-l3" x="88" y="80" width="584" height="162" rx="10"/>
+      <text class="d-t" x="380" y="104">3 · Sandbox: origen opaco, sin cookies ni almacenamiento</text>
+      <rect class="d-l4" x="128" y="116" width="504" height="116" rx="8"/>
+      <text class="d-t" x="380" y="140">4 · Código auditado: ninguna API de red (falla el CI si aparece)</text>
+      <rect class="d-core" x="290" y="160" width="180" height="56" rx="28"/>
+      <text class="d-t" x="380" y="186">Tu DNI</text><text class="d-s" x="380" y="204">solo en la memoria de esta pestaña</text>
+    </svg>
+    <h3>Detalles técnicos</h3>
+    <ul class="tech">
+      <li><strong>Un único fichero HTML</strong> con el CSS y el JavaScript dentro. No carga nada de fuera: ni fuentes, ni scripts, ni imágenes, ni analítica.</li>
+      <li><strong>Política de seguridad (CSP)</strong> en una etiqueta <code>&lt;meta&gt;</code> y en la cabecera HTTP: <code>default-src 'none'</code>, <code>connect-src 'none'</code>, <code>form-action 'none'</code>, <code>base-uri 'none'</code>. Los dos scripts y la hoja de estilos van fijados por su hash SHA-256: no puede ejecutarse ningún otro. <code>'wasm-unsafe-eval'</code> solo permite compilar el decodificador WebAssembly; no permite <code>eval()</code>.</li>
+      <li><strong>Sandbox</strong> en la cabecera CSP (<code>sandbox allow-scripts allow-downloads</code>): la página corre en un origen opaco, sin acceso a cookies ni a ningún almacenamiento del navegador.</li>
+      <li><strong>HEIC</strong> (fotos de iPhone): Safari las abre solo. En Chrome, Edge y Firefox se usa libheif compilado a WebAssembly (libheif-js {{HEIF_VERSION}}, LGPL-3.0), incluido sin cambios y comprobado byte a byte contra el paquete de npm.</li>
+      <li><strong>Enderezado</strong>: sobre una copia de 800 px se buscan los bordes casi horizontales y verticales, y se prueba cada ángulo entre −20° y +20° hasta encontrar el que los alinea en líneas más nítidas (bordes de la tarjeta, líneas de texto). Tarda unos 20 ms.</li>
+      <li><strong>Tachones</strong>: se pintan en negro sobre los píxeles y la imagen se vuelve a generar desde cero, así que lo tapado no se puede recuperar. Si cambias el ángulo, los tachones giran con la imagen.</li>
+      <li><strong>Exportar</strong>: el PDF lo escribe un generador mínimo incluido en la página. Solo lleva las imágenes, sin metadatos. Los JPG salen sin EXIF ni GPS.</li>
+      <li><strong>Copia offline</strong>: el botón de arriba descarga exactamente este mismo fichero. Se sirve como descarga binaria para que nada en el camino lo modifique. Puedes comprobar su huella con <code>curl -s https://dni-protect.crafted4ai.com/proteger-dni | shasum -a 256</code> y compararla con la que imprime el CI del repositorio.</li>
+      <li><strong>Código fuente y auditoría</strong>: <a href="https://github.com/dromerosm/dni-protect" rel="noreferrer noopener">github.com/dromerosm/dni-protect</a> (licencia MIT). En cada cambio, el CI construye la página y ejecuta <code>test/audit.mjs</code>, que falla si aparece código de red, un recurso externo, una CSP más débil, un decodificador distinto o código de servidor.</li>
+    </ul>
+  </section>
+
+  <section class="card about" id="no-se-guarda-nada" data-lang="es">
+    <h2>No se guarda nada</h2>
+    <p>Ni en el servidor ni en tu navegador. Esto es lo que hay en cada sitio:</p>
+    <ul class="tech">
+      <li><strong>Cookies</strong>: ninguna. La página no crea cookies, el servidor no envía ninguna cabecera <code>Set-Cookie</code> y, con el sandbox, la página ni siquiera puede leerlas o escribirlas.</li>
+      <li><strong>Almacenamiento del navegador</strong>: nada en localStorage, sessionStorage, IndexedDB, Cache Storage ni service workers. El código no los usa (lo comprueba el CI) y el sandbox los bloquea.</li>
+      <li><strong>Tu foto</strong> vive solo en la memoria de esta pestaña. Al cerrarla o recargarla, desaparece. La dirección de la página nunca cambia, así que en tu historial no queda nada de lo que haces.</li>
+      <li><strong>Lo que descargas</strong> va únicamente a tu carpeta de descargas, y solo cuando pulsas un botón.</li>
+      <li><strong>En el servidor</strong>: Cloudflare ve una petición normal para cargar la página (tu IP y tu navegador), como en cualquier web. Nunca recibe la imagen ni nada de lo que escribes. No hay código nuestro en el servidor, ni registros propios, ni analítica: Web Analytics está desactivado para esta dirección.</li>
+      <li><strong>Caché</strong>: tu navegador puede guardar una copia de la propia página para cargarla más rápido. Es el mismo fichero para todo el mundo; no contiene datos tuyos.</li>
+    </ul>
+    <p class="net"><span>Aislamiento de esta página:</span> <strong id="isolation-es">comprobando…</strong></p>
+  </section>
+
+  <section class="card about" id="how-it-works" data-lang="en" hidden>
+    <h2>How it works</h2>
+    <p>This page prepares a copy of your ID card before you send it to someone: it straightens it, turns it grayscale, covers what they should not see with black boxes, and adds a watermark saying who gets it, why and when. <strong>Everything happens inside your browser.</strong> The server only hands you this page, once; after that the page talks to no one.</p>
+    <svg class="diagram" viewBox="0 0 760 330" role="img" aria-labelledby="d1en">
+      <title id="d1en">Flow: Cloudflare serves the page once; the image is processed only in the browser and nothing goes back to the server</title>
+      <rect class="d-srv" x="210" y="8" width="340" height="52" rx="8"/>
+      <text class="d-t" x="380" y="30">Cloudflare: serves static files only</text>
+      <text class="d-s" x="380" y="48">no server code, no database</text>
+      <line class="d-ok" x1="320" y1="62" x2="320" y2="104"/><path class="d-okh" d="M313 96 L320 108 L327 96 Z"/>
+      <text class="d-s d-end" x="310" y="88">this page, once</text>
+      <line class="d-no" x1="440" y1="104" x2="440" y2="64"/>
+      <path class="d-x" d="M430 76 L450 96 M450 76 L430 96"/>
+      <text class="d-s d-red d-start" x="460" y="88">nothing goes back (CSP)</text>
+      <rect class="d-dev" x="8" y="110" width="744" height="212" rx="10"/>
+      <text class="d-t" x="380" y="134">Your browser, on your device</text>
+      <g class="d-steps">
+        <rect x="24" y="150" width="160" height="56" rx="6"/><text class="d-t" x="104" y="174">Your photo</text><text class="d-s" x="104" y="192">JPG, PNG, WebP, HEIC</text>
+        <rect x="208" y="150" width="160" height="56" rx="6"/><text class="d-t" x="288" y="174">Decode</text><text class="d-s" x="288" y="192">HEIC with libheif (WASM)</text>
+        <rect x="392" y="150" width="160" height="56" rx="6"/><text class="d-t" x="472" y="174">Straighten</text><text class="d-s" x="472" y="192">projection profile</text>
+        <rect x="576" y="150" width="160" height="56" rx="6"/><text class="d-t" x="656" y="174">Grayscale</text><text class="d-s" x="656" y="192">up to 1600 px</text>
+        <rect x="576" y="246" width="160" height="56" rx="6"/><text class="d-t" x="656" y="270">Black boxes</text><text class="d-s" x="656" y="288">solid fill</text>
+        <rect x="392" y="246" width="160" height="56" rx="6"/><text class="d-t" x="472" y="270">Watermark</text><text class="d-s" x="472" y="288">diagonal text</text>
+        <rect x="208" y="246" width="160" height="56" rx="6"/><text class="d-t" x="288" y="270">Export</text><text class="d-s" x="288" y="288">PDF or JPG, no EXIF</text>
+        <rect x="24" y="246" width="160" height="56" rx="6"/><text class="d-t" x="104" y="270">Your disk</text><text class="d-s" x="104" y="288">downloads folder</text>
+      </g>
+      <g class="d-arrows">
+        <path d="M184 178 H200"/><path d="M368 178 H384"/><path d="M552 178 H568"/><path d="M656 206 V238"/><path d="M576 274 H560"/><path d="M392 274 H376"/><path d="M208 274 H192"/>
+      </g>
+      <g class="d-heads">
+        <path d="M200 172 L208 178 L200 184 Z"/><path d="M384 172 L392 178 L384 184 Z"/><path d="M568 172 L576 178 L568 184 Z"/><path d="M650 238 L656 246 L662 238 Z"/><path d="M560 268 L552 274 L560 280 Z"/><path d="M376 268 L368 274 L376 280 Z"/><path d="M192 268 L184 274 L192 280 Z"/>
+      </g>
+    </svg>
+    <h3>Four barriers, one inside the other</h3>
+    <svg class="diagram" viewBox="0 0 760 270" role="img" aria-labelledby="d2en">
+      <title id="d2en">Layers of protection around the image</title>
+      <rect class="d-l1" x="8" y="8" width="744" height="254" rx="14"/>
+      <text class="d-t" x="380" y="32">1 · Hosting with no code: Cloudflare only serves files</text>
+      <rect class="d-l2" x="48" y="44" width="664" height="208" rx="12"/>
+      <text class="d-t" x="380" y="68">2 · CSP: connect-src 'none', form-action 'none', scripts pinned by hash</text>
+      <rect class="d-l3" x="88" y="80" width="584" height="162" rx="10"/>
+      <text class="d-t" x="380" y="104">3 · Sandbox: opaque origin, no cookies or storage</text>
+      <rect class="d-l4" x="128" y="116" width="504" height="116" rx="8"/>
+      <text class="d-t" x="380" y="140">4 · Audited code: no network API (CI fails if one appears)</text>
+      <rect class="d-core" x="290" y="160" width="180" height="56" rx="28"/>
+      <text class="d-t" x="380" y="186">Your ID</text><text class="d-s" x="380" y="204">only in this tab's memory</text>
+    </svg>
+    <h3>Technical details</h3>
+    <ul class="tech">
+      <li><strong>One HTML file</strong> with the CSS and JavaScript inside. It loads nothing from anywhere: no fonts, scripts, images or analytics.</li>
+      <li><strong>Content Security Policy</strong> in a <code>&lt;meta&gt;</code> tag and in the HTTP header: <code>default-src 'none'</code>, <code>connect-src 'none'</code>, <code>form-action 'none'</code>, <code>base-uri 'none'</code>. Both scripts and the stylesheet are pinned by SHA-256 hash, so nothing else can run. <code>'wasm-unsafe-eval'</code> only lets the WebAssembly decoder compile; it does not allow <code>eval()</code>.</li>
+      <li><strong>Sandbox</strong> in the CSP header (<code>sandbox allow-scripts allow-downloads</code>): the page runs in an opaque origin, with no access to cookies or any browser storage.</li>
+      <li><strong>HEIC</strong> (iPhone photos): Safari opens them on its own. In Chrome, Edge and Firefox the page uses libheif compiled to WebAssembly (libheif-js {{HEIF_VERSION}}, LGPL-3.0), included unchanged and checked byte for byte against the npm package.</li>
+      <li><strong>Straightening</strong>: on an 800 px copy, it takes the edges that are close to horizontal or vertical and tries every angle from −20° to +20° until they line up into the sharpest lines (card edges, lines of text). It takes about 20 ms.</li>
+      <li><strong>Black boxes</strong> are painted over the pixels and the image is rebuilt from scratch, so what they cover cannot be recovered. If you change the angle, the boxes turn with the image.</li>
+      <li><strong>Export</strong>: the PDF is written by a small writer built into the page. It holds only the images, with no metadata. JPG files have no EXIF or GPS data.</li>
+      <li><strong>Offline copy</strong>: the button at the top downloads this exact file. It is served as a binary download so nothing on the way can change it. Check its fingerprint with <code>curl -s https://dni-protect.crafted4ai.com/proteger-dni | shasum -a 256</code> and compare it with the one the repository's CI prints.</li>
+      <li><strong>Source code and audit</strong>: <a href="https://github.com/dromerosm/dni-protect" rel="noreferrer noopener">github.com/dromerosm/dni-protect</a> (MIT license). On every change, CI builds the page and runs <code>test/audit.mjs</code>, which fails on network code, an external resource, a weaker CSP, a different decoder or server code.</li>
+    </ul>
+  </section>
+
+  <section class="card about" id="nothing-is-stored" data-lang="en" hidden>
+    <h2>Nothing is stored</h2>
+    <p>Not on the server and not in your browser. Here is what each place holds:</p>
+    <ul class="tech">
+      <li><strong>Cookies</strong>: none. The page creates no cookies, the server sends no <code>Set-Cookie</code> header, and with the sandbox the page cannot even read or write them.</li>
+      <li><strong>Browser storage</strong>: nothing in localStorage, sessionStorage, IndexedDB, Cache Storage or service workers. The code does not use them (CI checks it) and the sandbox blocks them.</li>
+      <li><strong>Your photo</strong> lives only in this tab's memory. Close or reload the tab and it is gone. The page address never changes, so your history keeps nothing about what you do.</li>
+      <li><strong>Your downloads</strong> go only to your downloads folder, and only when you press a button.</li>
+      <li><strong>On the server</strong>: Cloudflare sees a normal request to load the page (your IP and browser), like any website. It never receives the image or anything you type. There is no code of ours on the server, no logs of ours and no analytics: Web Analytics is off for this address.</li>
+      <li><strong>Cache</strong>: your browser may keep a copy of the page itself to load it faster. It is the same file for everyone; it holds no data of yours.</li>
+    </ul>
+    <p class="net"><span>Isolation of this page:</span> <strong id="isolation-en">checking…</strong></p>
+  </section>
 </main>
 
 <footer>
+  <p><a href="https://github.com/dromerosm/dni-protect" rel="noreferrer noopener" data-i18n="repo">Código fuente y auditoría en GitHub</a> · <a href="#como-funciona" data-i18n="howLink">Cómo funciona</a></p>
   <p data-i18n="footer">Sin servidor, sin cookies, sin analítica. Puedes comprobarlo en las herramientas de desarrollo del navegador, pestaña Red.</p>
   <p class="credits"><span data-i18n="credits">Las fotos HEIC se decodifican con libheif (LGPL-3.0), incluida sin cambios a partir de libheif-js {{HEIF_VERSION}}:</span> <a href="https://github.com/catdad-experiments/libheif-js" rel="noreferrer noopener">libheif-js</a> · <a href="https://github.com/strukturag/libheif" rel="noreferrer noopener">libheif</a></p>
 </footer>
