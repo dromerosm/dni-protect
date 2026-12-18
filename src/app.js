@@ -411,11 +411,30 @@ function detectSkew(bitmap) {
 }
 
 function setFine(s, deg) {
-  s.fine = Math.max(-SKEW_RANGE, Math.min(SKEW_RANGE, Math.round(deg * 10) / 10));
-  s.rects = [];   // boxes were drawn on the previous geometry
+  const next = Math.max(-SKEW_RANGE, Math.min(SKEW_RANGE, Math.round(deg * 10) / 10));
+  if (next === s.fine) { syncFine(); return; }   // same geometry: keep everything
+  if (s.base && s.rects.length) s.rects = s.rects.map((r) => moveRect(r, s.base.width, s.base.height, s.fine, next));
+  s.fine = next;
   buildBase(s);
   syncFine();
   redraw();
+}
+
+// Boxes follow the image when the angle changes, so nothing they covered is
+// uncovered. The box centre turns and scales with the image; the box grows to
+// the bounding box of the turned original, so it still covers all of it.
+function moveRect(r, W, H, fromDeg, toDeg) {
+  const ratio = coverScale(W, H, toDeg) / coverScale(W, H, fromDeg);
+  const t = ((toDeg - fromDeg) * Math.PI) / 180;
+  const c = Math.cos(t), sn = Math.sin(t);
+  const px = (r.x + r.w / 2) * W - W / 2;
+  const py = (r.y + r.h / 2) * H - H / 2;
+  const nx = (px * c - py * sn) * ratio + W / 2;
+  const ny = (px * sn + py * c) * ratio + H / 2;
+  const wpx = r.w * W * ratio, hpx = r.h * H * ratio;
+  const bw = wpx * Math.abs(c) + hpx * Math.abs(sn);
+  const bh = wpx * Math.abs(sn) + hpx * Math.abs(c);
+  return { x: (nx - bw / 2) / W, y: (ny - bh / 2) / H, w: bw / W, h: bh / H };
 }
 
 function syncFine() {
