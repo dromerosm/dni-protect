@@ -16,7 +16,6 @@ const I18N = {
     profileTitle: '1. ¿Para quién es la copia?',
     profileHelp: 'Cada destinatario necesita datos distintos. Al elegir uno se ajustan el color y la marca de agua, y verás qué conviene tachar.',
     coverTitle: 'Tacha',
-    sources: 'Fuentes (BOE):',
     keepTitle: 'Deja visible',
     purposeId: 'SOLO PARA IDENTIFICACIÓN',
     purposeGuests: 'SOLO PARA REGISTRO DE VIAJEROS',
@@ -34,13 +33,13 @@ const I18N = {
       },
       bank: {
         name: 'Banco o entidad regulada',
-        note: 'Bancos, aseguradoras, notarios, inmobiliarias o plataformas de criptomonedas tienen que comprobar tu identidad con el DNI antes de operar contigo (Ley 10/2010, art. 3.2; RD 304/2014, art. 6.1.a). Además deben guardar una copia durante diez años, en un soporte que garantice «la correcta lectura de los datos» (Ley 10/2010, art. 25; RD 304/2014, art. 28.2). Si la copia tiene datos tapados o está retocada, pueden rechazarla. Por eso este perfil deja el color y pone una marca de agua suave. Si el alta es online con selfie o videollamada, usa su aplicación: esta copia no sirve ahí.',
+        note: 'Bancos, aseguradoras, notarios, inmobiliarias o plataformas de criptomonedas tienen que comprobar tu identidad con el DNI antes de operar contigo ([Ley 10/2010, art. 3.2](ley10-3); [RD 304/2014, art. 6.1.a](rd304-6)). Además deben guardar una copia durante diez años, en un soporte que garantice «la correcta lectura de los datos» ([Ley 10/2010, art. 25](ley10-25); [RD 304/2014, art. 28.2](rd304-28)). Si la copia tiene datos tapados o está retocada, pueden rechazarla. Por eso este perfil deja el color y pone una marca de agua suave. Si el alta es online con selfie o videollamada, usa su aplicación: esta copia no sirve ahí.',
         cover: ['El CAN: 6 dígitos abajo a la derecha del anverso. Solo sirve para leer el chip y no lo necesitan.'],
         keep: ['Nombre y apellidos, número de DNI, número de soporte, foto, firma, fechas y la zona de lectura mecánica: todo lo que necesitan para comprobar que el documento es válido.'],
       },
       hotel: {
         name: 'Hotel o alquiler de coche',
-        note: 'El RD 933/2021 obliga a hoteles, apartamentos turísticos y empresas de alquiler de coches a llevar un registro con tus datos (art. 5). Un hotel tiene que anotar también el número de soporte del DNI (anexo I); una empresa de alquiler de coches, no (anexo II). La norma no les obliga a guardar una copia del DNI: puedes ofrecer que copien los datos o enseñarlo en persona.',
+        note: 'El [RD 933/2021](rd933-5) obliga a hoteles, apartamentos turísticos y empresas de alquiler de coches a llevar un registro con tus datos ([art. 5](rd933-5)). Un hotel tiene que anotar también el número de soporte del DNI ([anexo I](rd933-a1)); una empresa de alquiler de coches, no ([anexo II](rd933-a2)). La norma no les obliga a guardar una copia del DNI: puedes ofrecer que copien los datos o enseñarlo en persona.',
         cover: [
           'El CAN: 6 dígitos abajo a la derecha del anverso.',
           'El número de equipo (reverso).',
@@ -51,7 +50,7 @@ const I18N = {
       },
       other: {
         name: 'Alquiler, trabajo u otra empresa',
-        note: 'A un casero, una empresa o un gimnasio, en general, ninguna ley les obliga a guardar una copia de tu DNI. El RGPD les exige que los datos sean «adecuados, pertinentes y limitados a lo necesario» (art. 5.1.c), y muchas veces basta con verlo o con apuntar el nombre y el número. Pregunta qué necesitan de verdad.',
+        note: 'A un casero, una empresa o un gimnasio, en general, ninguna ley les obliga a guardar una copia de tu DNI. El RGPD les exige que los datos sean «adecuados, pertinentes y limitados a lo necesario» ([RGPD, art. 5.1.c](rgpd-5)), y muchas veces basta con verlo o con apuntar el nombre y el número. Pregunta qué necesitan de verdad.',
         cover: [
           'El CAN: 6 dígitos abajo a la derecha del anverso.',
           'El número de soporte (anverso) y el número de equipo (reverso).',
@@ -117,7 +116,6 @@ const I18N = {
     profileTitle: '1. Who is the copy for?',
     profileHelp: 'Each recipient needs different data. Picking one sets the colour and the watermark, and shows what to cover.',
     coverTitle: 'Cover',
-    sources: 'Sources (BOE, in Spanish):',
     keepTitle: 'Leave visible',
     purposeId: 'FOR IDENTIFICATION ONLY',
     purposeGuests: 'FOR GUEST REGISTRATION ONLY',
@@ -135,13 +133,13 @@ const I18N = {
       },
       bank: {
         name: 'Bank or regulated firm',
-        note: 'Banks, insurers, notaries, estate agents and crypto platforms must check your identity with your ID card before they deal with you (Spanish anti-money-laundering law: Ley 10/2010, art. 3.2; RD 304/2014, art. 6.1.a). They must also keep a copy for ten years, stored so that the data can be read correctly (Ley 10/2010, art. 25; RD 304/2014, art. 28.2). If data is covered or the copy looks edited, they may reject it. So this profile keeps the colour and uses a light watermark. If you sign up online with a selfie or a video call, use their app: this copy does not work there.',
+        note: 'Banks, insurers, notaries, estate agents and crypto platforms must check your identity with your ID card before they deal with you (Spanish anti-money-laundering law: [Ley 10/2010, art. 3.2](ley10-3); [RD 304/2014, art. 6.1.a](rd304-6)). They must also keep a copy for ten years, stored so that the data can be read correctly ([Ley 10/2010, art. 25](ley10-25); [RD 304/2014, art. 28.2](rd304-28)). If data is covered or the copy looks edited, they may reject it. So this profile keeps the colour and uses a light watermark. If you sign up online with a selfie or a video call, use their app: this copy does not work there.',
         cover: ['The CAN: 6 digits at the bottom right of the front. It is only used to read the chip, and they do not need it.'],
         keep: ['Name, ID number, support number, photo, signature, dates and the machine-readable zone: everything they need to check the document is valid.'],
       },
       hotel: {
         name: 'Hotel or car rental',
-        note: 'RD 933/2021 requires hotels, holiday flats and car rental firms to keep a record of your details (art. 5). A hotel must also record the ID card support number (annex I); a car rental firm does not (annex II). It does not require them to keep a copy of your ID: you can offer to let them copy the details, or show it in person.',
+        note: '[RD 933/2021](rd933-5) requires hotels, holiday flats and car rental firms to keep a record of your details ([art. 5](rd933-5)). A hotel must also record the ID card support number ([annex I](rd933-a1)); a car rental firm does not ([annex II](rd933-a2)). It does not require them to keep a copy of your ID: you can offer to let them copy the details, or show it in person.',
         cover: [
           'The CAN: 6 digits at the bottom right of the front.',
           'The equipment number (back).',
@@ -152,7 +150,7 @@ const I18N = {
       },
       other: {
         name: 'Rental, job or other company',
-        note: 'In general, no law requires a landlord, an employer or a gym to keep a copy of your ID. The GDPR says personal data must be "adequate, relevant and limited to what is necessary" (art. 5.1.c), and often seeing it or noting your name and number is enough. Ask what they really need.',
+        note: 'In general, no law requires a landlord, an employer or a gym to keep a copy of your ID. The GDPR says personal data must be "adequate, relevant and limited to what is necessary" ([GDPR, art. 5.1.c](rgpd-5)), and often seeing it or noting your name and number is enough. Ask what they really need.',
         cover: [
           'The CAN: 6 digits at the bottom right of the front.',
           'The support number (front) and the equipment number (back).',
@@ -217,6 +215,41 @@ const I18N = {
 const $ = (id) => document.getElementById(id);
 let lang = (navigator.language || 'en').toLowerCase().startsWith('es') ? 'es' : 'en';
 const t = (key) => I18N[lang][key];
+
+// Legal sources linked from the profile notes, written there as [text](key).
+// Links open in a new tab (the photo in this tab stays) and send no referrer.
+const SOURCES = {
+  'ley10-3': 'https://www.boe.es/buscar/act.php?id=BOE-A-2010-6737#a3',
+  'ley10-25': 'https://www.boe.es/buscar/act.php?id=BOE-A-2010-6737#a25',
+  'rd304-6': 'https://www.boe.es/buscar/act.php?id=BOE-A-2014-4742#a6',
+  'rd304-28': 'https://www.boe.es/buscar/act.php?id=BOE-A-2014-4742#a28',
+  'rd933-5': 'https://www.boe.es/buscar/act.php?id=BOE-A-2021-17461#a5',
+  'rd933-a1': 'https://www.boe.es/buscar/act.php?id=BOE-A-2021-17461#ai',
+  'rd933-a2': 'https://www.boe.es/buscar/act.php?id=BOE-A-2021-17461#ai-2',
+  'rgpd-5': 'https://www.boe.es/buscar/doc.php?id=DOUE-L-2016-80807',
+};
+
+function sourceLink(text, key) {
+  const a = document.createElement('a');
+  a.href = SOURCES[key];
+  a.rel = 'noreferrer noopener';
+  a.target = '_blank';
+  a.textContent = text;
+  return a;
+}
+
+// Fills el with plain text, turning [text](key) into a link to that source.
+function setLinkedText(el, s) {
+  const parts = [];
+  let last = 0;
+  for (const m of s.matchAll(/\[([^\]]+)\]\(([a-z0-9-]+)\)/g)) {
+    parts.push(s.slice(last, m.index));
+    parts.push(SOURCES[m[2]] ? sourceLink(m[1], m[2]) : m[1]);
+    last = m.index + m[0].length;
+  }
+  parts.push(s.slice(last));
+  el.replaceChildren(...parts);
+}
 
 // What each recipient profile changes. Texts live in I18N[lang].profiles.
 const PROFILES = {
@@ -285,8 +318,7 @@ function renderProfile() {
     b.textContent = t('profiles')[key].name;
     b.setAttribute('aria-checked', String(key === state.profile));
   }
-  $('profile-note').textContent = p.note;
-  for (const el of document.querySelectorAll('[data-profile]')) el.hidden = el.dataset.profile !== state.profile;
+  setLinkedText($('profile-note'), p.note);
   fillList('profile-cover', p.cover);
   fillList('profile-keep', p.keep);
   fillList('tips-list', p.cover);
