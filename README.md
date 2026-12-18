@@ -6,20 +6,21 @@ A small web page that prepares a copy of a Spanish ID card (DNI) before you send
 
 ## How to audit it
 
-You can check this yourself, in six ways:
+You can check this yourself, in seven ways:
 
 1. **No server code.** The site is deployed as a Cloudflare Worker with static assets only. `wrangler.jsonc` has no `main`, so no code of ours runs on any request. Cloudflare serves three files (`index.html`, `_headers`, `robots.txt`) and nothing else.
-2. **No network code in the page.** All the logic is in [`src/app.js`](src/app.js). It never calls `fetch`, `XMLHttpRequest`, `sendBeacon`, `WebSocket`, WebRTC or any other API that can send data, and it never submits a form or navigates with data in a URL.
-3. **The browser blocks it too.** The page carries a Content-Security-Policy, both as a `<meta>` tag inside the HTML and as an HTTP header:
+2. **No network code in the page.** All our logic is in [`src/app.js`](src/app.js). It never calls `fetch`, `XMLHttpRequest`, `sendBeacon`, `WebSocket`, WebRTC or any other API that can send data, and it never submits a form or navigates with data in a URL.
+3. **One piece of third-party code, unchanged.** To read iPhone photos (HEIC) in Chrome, Edge and Firefox, the page includes the WebAssembly build of [libheif](https://github.com/strukturag/libheif) from [libheif-js](https://github.com/catdad-experiments/libheif-js) 1.23.7, byte for byte. The version is pinned in `package.json`, and `package-lock.json` holds its npm integrity hash. The bundle carries its `.wasm` binary inside, so it never loads anything. It still contains Emscripten's generic file-loading code, which is never called here, and the CSP would block it anyway. Safari decodes HEIC on its own and does not use it.
+4. **The browser blocks it too.** The page carries a Content-Security-Policy, both as a `<meta>` tag inside the HTML and as an HTTP header:
    - `default-src 'none'` and `connect-src 'none'`: the browser refuses every connection.
    - `form-action 'none'`: forms cannot submit.
    - `base-uri 'none'`: the base URL cannot be changed.
-   - `script-src` and `style-src` are pinned to the SHA-256 hash of the inline code, so no other script can run, not even one injected by a proxy.
+   - `script-src` and `style-src` are pinned to the SHA-256 hashes of the inline code, so no other script can run, not even one injected by a proxy. `'wasm-unsafe-eval'` lets the HEIC decoder compile WebAssembly. It does not allow `eval()` or `new Function()`.
 
    The `<meta>` copy keeps the downloaded file just as locked down when it is opened from disk.
-4. **The build checks itself.** `npm test` builds the page and runs [`test/audit.mjs`](test/audit.mjs). It fails if a network API appears in the code, if the page loads any external resource, if the CSP loosens or no longer matches the code, or if a Worker script or binding is added.
-5. **The page shows it.** The top of the page shows how many network requests have happened since it loaded (it should stay at 0) and how many the CSP blocked.
-6. **Check it yourself.** Open the browser developer tools, go to the Network tab, process an image and watch: there are no requests. You can also download the offline copy, turn off the network and use it.
+5. **The build checks itself.** `npm test` builds the page and runs [`test/audit.mjs`](test/audit.mjs). It fails if a network API appears in our code, if the page loads any external resource, if the CSP loosens or no longer matches the code, if the inlined libheif bundle differs from the pinned npm package, or if a Worker script or binding is added.
+6. **The page shows it.** The top of the page shows how many network requests have happened since it loaded (it should stay at 0) and how many the CSP blocked.
+7. **Check it yourself.** Open the browser developer tools, go to the Network tab, process an image and watch: there are no requests. You can also download the offline copy, turn off the network and use it.
 
 The output is rebuilt from pixels: blacked-out areas cannot be recovered, and the EXIF and GPS data of the original photo are dropped. The PDF is written by a small built-in writer ([`makePdf` in `src/app.js`](src/app.js)) and holds only the images, with no metadata.
 
@@ -34,7 +35,8 @@ The page shows these hints. The choice is yours:
 
 ## Limits
 
-- Input is images only: JPG, PNG and WebP, plus HEIC in Safari. PDFs are not read yet, because that would need a PDF renderer such as pdf.js.
+- Input is images only: JPG, PNG, WebP and HEIC. PDFs are not read yet, because that would need a PDF renderer such as pdf.js.
+- The page weighs about 2 MB (about 700 KB compressed), almost all of it the HEIC decoder.
 - Output is capped at 1600 px on the long side.
 - There is no automatic detection: you draw the boxes yourself.
 
@@ -52,4 +54,8 @@ Deploy (maintainers): `npm run deploy` runs the build, the audit and `wrangler d
 
 ## Hosting cost
 
-Requests to static assets on Workers are free and unlimited, and no Worker code runs, so the hosting uses no Worker CPU time. Image processing runs on the visitor's device. In local tests, building the working image from a 12-megapixel photo took about 13 ms.
+Requests to static assets on Workers are free and unlimited, and no Worker code runs, so the hosting uses no Worker CPU time. Image processing runs on the visitor's device. In local tests on a Mac, preparing a 12-megapixel JPEG took about 13 ms. Decoding an iPhone HEIC of about 2,800 × 1,600 px in Chromium took about 120 ms, and exporting a two-sided PDF about 110 ms.
+
+## License note
+
+The libheif decoder is LGPL-3.0. It is included unchanged as its own `<script>` block, and the page footer links to its source.

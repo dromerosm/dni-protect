@@ -9,6 +9,7 @@
     "deploy": "node build.mjs && node test/audit.mjs && wrangler deploy"
   },
   "devDependencies": {
+    "libheif-js": "1.23.7",
     "wrangler": "4.176.0"
   },
   "allowScripts": {

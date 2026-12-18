@@ -29,12 +29,12 @@
     <h2 data-i18n="step1">1. Carga las fotos</h2>
     <div class="drops">
       <label class="drop" id="drop-front">
-        <input type="file" id="file-front" accept="image/*">
+        <input type="file" id="file-front" accept="image/*,.heic,.heif">
         <span class="drop-title" data-i18n="front">Anverso</span>
         <span class="drop-hint" id="hint-front" data-i18n="dropHint">Haz clic o arrastra una imagen</span>
       </label>
       <label class="drop" id="drop-back">
-        <input type="file" id="file-back" accept="image/*">
+        <input type="file" id="file-back" accept="image/*,.heic,.heif">
         <span class="drop-title" data-i18n="back">Reverso</span>
         <span class="drop-hint" id="hint-back" data-i18n="dropHint">Haz clic o arrastra una imagen</span>
       </label>
@@ -95,7 +95,9 @@
 
 <footer>
   <p data-i18n="footer">Sin servidor, sin cookies, sin analítica. Puedes comprobarlo en las herramientas de desarrollo del navegador, pestaña Red.</p>
+  <p class="credits"><span data-i18n="credits">Las fotos HEIC se decodifican con libheif (LGPL-3.0), incluida sin cambios a partir de libheif-js {{HEIF_VERSION}}:</span> <a href="https://github.com/catdad-experiments/libheif-js" rel="noreferrer noopener">libheif-js</a> · <a href="https://github.com/strukturag/libheif" rel="noreferrer noopener">libheif</a></p>
 </footer>
+<script>{{HEIF}}</script>
 <script>{{SCRIPT}}</script>
 </body>
 </html>

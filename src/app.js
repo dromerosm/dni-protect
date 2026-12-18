@@ -47,8 +47,10 @@ const I18N = {
     dlBack: 'JPG reverso',
     exportHelp: 'El resultado se genera de nuevo a partir de los píxeles: lo tachado no se puede recuperar y no lleva metadatos de la foto original (EXIF, GPS).',
     footer: 'Sin servidor, sin cookies, sin analítica. Puedes comprobarlo en las herramientas de desarrollo del navegador, pestaña Red.',
-    errPdf: 'Por ahora solo se aceptan imágenes (JPG, PNG, WebP o HEIC en Safari). Si tienes un PDF, haz una captura o expórtalo como imagen.',
+    credits: 'Las fotos HEIC se decodifican con libheif (LGPL-3.0), incluida sin cambios a partir de libheif-js:',
+    errPdf: 'Por ahora solo se aceptan imágenes (JPG, PNG, WebP o HEIC). Si tienes un PDF, haz una captura o expórtalo como imagen.',
     errFormat: 'El navegador no puede abrir este archivo. Prueba con JPG o PNG.',
+    errHeic: 'No se ha podido leer la foto HEIC. Prueba a abrir la página en Safari o a exportarla como JPG.',
     timing: (ms) => `Último procesado: ${ms} ms en este dispositivo.`,
     filePrefix: 'DNI',
     fileDefault: 'protegido',
@@ -92,8 +94,10 @@ const I18N = {
     dlBack: 'Back JPG',
     exportHelp: 'The output is rebuilt from the pixels: covered areas cannot be recovered and the original photo metadata (EXIF, GPS) is gone.',
     footer: 'No server, no cookies, no analytics. You can check it in your browser developer tools, Network tab.',
-    errPdf: 'Only images are accepted for now (JPG, PNG, WebP, or HEIC in Safari). If you have a PDF, take a screenshot or export it as an image.',
+    credits: 'HEIC photos are decoded with libheif (LGPL-3.0), included unchanged from libheif-js:',
+    errPdf: 'Only images are accepted for now (JPG, PNG, WebP or HEIC). If you have a PDF, take a screenshot or export it as an image.',
     errFormat: 'Your browser cannot open this file. Try JPG or PNG.',
+    errHeic: 'Could not read the HEIC photo. Try opening the page in Safari or exporting it as JPG.',
     timing: (ms) => `Last processing: ${ms} ms on this device.`,
     filePrefix: 'ID',
     fileDefault: 'protected',
@@ -154,6 +158,53 @@ if (typeof PerformanceObserver === 'function') {
   try { new PerformanceObserver(refreshNet).observe({ type: 'resource', buffered: true }); } catch (_) { /* older browsers */ }
 }
 
+// ---------- HEIC ----------
+async function isHeif(file) {
+  if (/\.(heic|heif)$/i.test(file.name) || /hei[cf]/i.test(file.type)) return true;
+  // ISO-BMFF: bytes 4..8 are "ftyp", then the major brand.
+  const head = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+  const ascii = String.fromCharCode(...head.slice(4, 12));
+  return /^ftyp(heic|heix|heim|heis|hevc|hevx|mif1|msf1)/.test(ascii);
+}
+
+let heifModule = null;
+async function heif() {
+  if (!heifModule) {
+    let m = globalThis.libheif;
+    if (!m) throw new Error('libheif missing');
+    if (typeof m === 'function') m = m();
+    if (m && typeof m.then === 'function') m = await m;
+    if (m && m.ready && typeof m.ready.then === 'function') await m.ready;
+    heifModule = m;
+  }
+  return heifModule;
+}
+
+async function decodeHeif(file) {
+  const t0 = performance.now();
+  const lib = await heif();
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const images = new lib.HeifDecoder().decode(bytes);
+  if (!images || !images.length) throw new Error('no image');
+  const img = images[0];
+  const w = img.get_width();
+  const h = img.get_height();
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  const data = ctx.createImageData(w, h);
+  await new Promise((resolve, reject) => {
+    img.display(data, (out) => (out ? resolve() : reject(new Error('decode failed'))));
+  });
+  ctx.putImageData(data, 0, 0);
+  for (const i of images) if (typeof i.free === 'function') i.free();
+  const bmp = await createImageBitmap(c);
+  c.width = 0; c.height = 0;
+  showTiming(performance.now() - t0);
+  return bmp;
+}
+
 // ---------- loading ----------
 function showError(msg) {
   const el = $('error');
@@ -164,13 +215,25 @@ function showError(msg) {
 async function loadFile(key, file) {
   showError('');
   if (!file) return;
+  const tLoad = performance.now();
   if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) { showError(t('errPdf')); return; }
   let bmp;
   try {
     bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
   } catch (_) {
-    showError(t('errFormat'));
-    return;
+    // Chrome, Edge and Firefox cannot decode HEIC (iPhone photos); Safari can.
+    // For those, decode it here with the bundled libheif (WebAssembly).
+    if (await isHeif(file)) {
+      try {
+        bmp = await decodeHeif(file);
+      } catch (e) {
+        showError(`${t('errHeic')} (${e.message})`);
+        return;
+      }
+    } else {
+      showError(t('errFormat'));
+      return;
+    }
   }
   const s = state.sides[key];
   if (s.bitmap) s.bitmap.close();
@@ -181,6 +244,7 @@ async function loadFile(key, file) {
   $(`hint-${key}`).textContent = file.name;
   $(`drop-${key}`).classList.add('loaded');
   buildBase(s);
+  showTiming(performance.now() - tLoad);  // decode + rotate + scale + grayscale
   for (const id of ['editor', 'mark', 'export']) $(id).hidden = false;
   setActive(key);
 }

@@ -11,6 +11,10 @@ const css = readFileSync('src/style.css', 'utf8');
 const html = readFileSync('dist/index.html', 'utf8');
 const headers = readFileSync('dist/_headers', 'utf8');
 const wrangler = readFileSync('wrangler.jsonc', 'utf8');
+const heif = readFileSync('node_modules/libheif-js/libheif-wasm/libheif-bundle.js', 'utf8');
+const heifPkg = JSON.parse(readFileSync('node_modules/libheif-js/package.json', 'utf8'));
+const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
+const lock = JSON.parse(readFileSync('package-lock.json', 'utf8'));
 
 // 1. No network-capable API in the code (comments included, on purpose).
 const forbidden = [
@@ -24,14 +28,26 @@ const forbidden = [
 for (const re of forbidden) check(!re.test(js), `src/app.js matches forbidden pattern ${re}`);
 check(!/url\s*\(|@import/.test(css), 'src/style.css loads an external resource');
 
-// 2. The built page loads nothing from anywhere.
-check(!/\ssrc\s*=/.test(html), 'dist/index.html has a src= attribute');
-check(!/https?:\/\//.test(html.replace(/http:\/\/www\.w3\.org\/2000\/svg/g, '')), 'dist/index.html references an http(s) URL');
-check((html.match(/<script/g) || []).length === 1, 'dist/index.html must have exactly one inline <script>');
+// 2. The only third-party code is the pinned libheif-js bundle, inlined unchanged.
+check(pkg.devDependencies['libheif-js'] === heifPkg.version, 'libheif-js is not pinned to the installed version');
+const lockEntry = lock.packages && lock.packages['node_modules/libheif-js'];
+check(lockEntry && lockEntry.version === heifPkg.version && /^sha512-/.test(lockEntry.integrity || ''), 'libheif-js missing from package-lock.json or without integrity');
+const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+check((html.match(/<script/g) || []).length === 2, 'dist/index.html must have exactly two inline <script> blocks');
+check(scripts[0] === heif, 'first <script> is not the unchanged libheif-js bundle');
+check(scripts[1] === js, 'second <script> is not src/app.js');
+
+// 3. The built page (outside the vendor bundle) loads nothing from anywhere.
+const own = html.replace(heif, '');
+check(!/\ssrc\s*=/.test(own), 'dist/index.html has a src= attribute');
+const urls = own.replace(/http:\/\/www\.w3\.org\/2000\/svg/g, '').match(/https?:\/\/[^\s"'<>)]+/g) || [];
+const allowedLinks = ['https://github.com/catdad-experiments/libheif-js', 'https://github.com/strukturag/libheif'];
+for (const u of urls) check(allowedLinks.includes(u), `dist/index.html references ${u}`);
+for (const u of allowedLinks) check(new RegExp(`<a href="${u}" rel="noreferrer noopener">`).test(own), `link ${u} is not a plain noreferrer <a>`);
 check(!/<form/i.test(html), 'dist/index.html contains a <form>');
 check(!/<(iframe|object|embed|link\s+rel=["']?(preload|prefetch|preconnect|dns-prefetch|stylesheet))/i.test(html), 'dist/index.html loads extra resources');
 
-// 3. The CSP blocks every connection and pins the inline code by hash.
+// 4. The CSP blocks every connection and pins the inline code by hash.
 const meta = html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/);
 check(meta, 'dist/index.html has no meta CSP');
 const hash = (s) => `'sha256-${createHash('sha256').update(s, 'utf8').digest('base64')}'`;
@@ -41,13 +57,13 @@ for (const policy of [meta && meta[1], (headers.match(/Content-Security-Policy: 
   for (const d of ["default-src 'none'", "connect-src 'none'", "form-action 'none'", "base-uri 'none'"]) {
     check(policy.includes(d), `CSP lacks ${d}`);
   }
-  check(policy.includes(`script-src ${hash(js)}`), 'CSP script hash does not match src/app.js');
+  check(policy.includes(`script-src ${hash(heif)} ${hash(js)} 'wasm-unsafe-eval'`), 'CSP script-src is not exactly the two script hashes plus wasm-unsafe-eval');
   check(policy.includes(`style-src ${hash(css)}`), 'CSP style hash does not match src/style.css');
-  check(!/unsafe-inline|unsafe-eval|\*/.test(policy.replace(/\/\*/, '')), 'CSP has a wildcard or unsafe-*');
+  check(!/unsafe-inline|'unsafe-eval'|unsafe-hashes|\*/.test(policy), 'CSP has a wildcard, unsafe-inline, unsafe-eval or unsafe-hashes');
 }
 check(headers.includes("frame-ancestors 'none'"), "_headers lacks frame-ancestors 'none'");
 
-// 4. Hosting runs no code: assets only, no Worker script, no bindings.
+// 5. Hosting runs no code: assets only, no Worker script, no bindings.
 const cfg = wrangler.replace(/^\s*\/\/.*$/gm, '');
 check(!/"main"\s*:/.test(cfg), 'wrangler.jsonc declares a Worker script (main)');
 check(!/run_worker_first|"binding"|kv_namespaces|d1_databases|r2_buckets|services|analytics_engine/.test(cfg), 'wrangler.jsonc declares a binding or worker-first routing');
