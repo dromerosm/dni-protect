@@ -32,8 +32,15 @@ check(!/url\s*\(|@import/.test(css), 'src/style.css loads an external resource')
 check(pkg.devDependencies['libheif-js'] === heifPkg.version, 'libheif-js is not pinned to the installed version');
 const lockEntry = lock.packages && lock.packages['node_modules/libheif-js'];
 check(lockEntry && lockEntry.version === heifPkg.version && /^sha512-/.test(lockEntry.integrity || ''), 'libheif-js missing from package-lock.json or without integrity');
-const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
-check((html.match(/<script/g) || []).length === 2, 'dist/index.html must have exactly two inline <script> blocks');
+const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/gi)].map((m) => m[1]);
+check((html.match(/<script>/gi) || []).length === 2, 'dist/index.html must have exactly two inline <script> blocks');
+// The only other <script> is one JSON-LD data block for search engines. Browsers
+// never run data blocks, and it must parse as plain JSON.
+const dataBlocks = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/gi)];
+check((html.match(/<script/gi) || []).length === 3 && dataBlocks.length === 1, 'dist/index.html must have two code scripts and one JSON-LD block, nothing else');
+let ld = null;
+try { ld = JSON.parse(dataBlocks[0][1]); } catch { /* reported below */ }
+check(ld && ld['@type'] === 'WebApplication' && !/<|\bfunction\b|=>/.test(dataBlocks[0][1]), 'the JSON-LD block is not plain WebApplication data');
 check(scripts[0] === heif, 'first <script> is not the unchanged libheif-js bundle');
 check(scripts[1] === js, 'second <script> is not src/app.js');
 
@@ -41,11 +48,16 @@ check(scripts[1] === js, 'second <script> is not src/app.js');
 const own = html.replace(heif, '');
 check(!/\ssrc\s*=/.test(own), 'dist/index.html has a src= attribute');
 const urls = own.replace(/http:\/\/www\.w3\.org\/2000\/svg/g, '').match(/https?:\/\/[^\s"'<>)]+/g) || [];
-const allowedLinks = ['https://github.com/catdad-experiments/libheif-js', 'https://github.com/strukturag/libheif', 'https://github.com/dromerosm/dni-protect', 'https://dni-protect.crafted4ai.com/proteger-dni', 'https://crafted4ai.com/'];
+// Metadata URLs: read by search engines and link previews, never fetched by the page.
+const metaLinks = ['https://dni-protect.crafted4ai.com/', 'https://dni-protect.crafted4ai.com/og-image.png', 'https://schema.org'];
+const allowedLinks = [...metaLinks, 'https://github.com/catdad-experiments/libheif-js', 'https://github.com/strukturag/libheif', 'https://github.com/dromerosm/dni-protect', 'https://dni-protect.crafted4ai.com/proteger-dni', 'https://crafted4ai.com/'];
 for (const u of urls) check(allowedLinks.includes(u), `dist/index.html references ${u}`);
-for (const u of allowedLinks.filter((x) => x.startsWith('https://github.com/'))) check(new RegExp(`<a href="${u}" rel="noreferrer noopener"`).test(own), `link ${u} is not a plain noreferrer <a>`);
+for (const u of allowedLinks.filter((x) => x.startsWith('https://github.com/'))) check(own.includes(`<a href="${u}" rel="noreferrer noopener"`), `link ${u} is not a plain noreferrer <a>`);
 // The hosted page's own URL appears only as text inside <code> (a command to check the download).
-check(!/href="https:\/\/dni-protect/.test(own), 'the page links to its own host with an absolute URL');
+// Absolute links to its own host appear only in <link rel="canonical|alternate">
+// (read by search engines, never fetched). The icon is an inline data: URL.
+check(!/<a [^>]*href="https:\/\/dni-protect/.test(own), 'the page links to its own host with an absolute URL');
+for (const m of own.matchAll(/<link ([^>]*)>/g)) check(/^rel="(canonical|alternate)"|^rel="icon" href="data:/.test(m[1]), `unexpected <link ${m[1].slice(0, 80)}>`);
 check(!/<form/i.test(html), 'dist/index.html contains a <form>');
 check(!/<(iframe|object|embed|link\s+rel=["']?(preload|prefetch|preconnect|dns-prefetch|stylesheet))/i.test(html), 'dist/index.html loads extra resources');
 
@@ -73,7 +85,8 @@ const cfg = wrangler.replace(/^\s*\/\/.*$/gm, '');
 check(!/"main"\s*:/.test(cfg), 'wrangler.jsonc declares a Worker script (main)');
 check(!/run_worker_first|"binding"|kv_namespaces|d1_databases|r2_buckets|services|analytics_engine/.test(cfg), 'wrangler.jsonc declares a binding or worker-first routing');
 const files = readdirSync('dist').sort();
-check(JSON.stringify(files) === JSON.stringify(['_headers', 'index.html', 'proteger-dni', 'robots.txt']), `unexpected files in dist/: ${files}`);
+check(JSON.stringify(files) === JSON.stringify(['_headers', 'index.html', 'og-image.png', 'proteger-dni', 'robots.txt', 'sitemap.xml']), `unexpected files in dist/: ${files}`);
+check(readFileSync('dist/og-image.png').subarray(1, 4).toString() === 'PNG', 'dist/og-image.png is not a PNG');
 check(readFileSync('dist/proteger-dni', 'utf8') === html, 'the offline copy differs from index.html');
 check(/\/proteger-dni\n {2}! Content-Type\n {2}Content-Type: application\/octet-stream\n {2}Content-Disposition: attachment/.test(headers), 'the offline copy is not served as an attachment');
 

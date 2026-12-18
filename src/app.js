@@ -12,6 +12,7 @@ const JPEG_QUALITY = 0.88;
 const I18N = {
   es: {
     title: 'Proteger DNI',
+    docTitle: 'Proteger DNI: tacha y pon marca de agua sin subir nada | Crafted4AI',
     offline: 'Descargar versión offline',
     langBtn: 'English',
     heroEyebrow: 'Herramienta · todo en tu navegador',
@@ -68,6 +69,7 @@ const I18N = {
   },
   en: {
     title: 'Protect your ID card',
+    docTitle: 'Protect your ID card: redact and watermark, nothing uploaded | Crafted4AI',
     offline: 'Download offline version',
     langBtn: 'Español',
     heroEyebrow: 'A tool · all in your browser',
@@ -147,7 +149,7 @@ function defaultDate() {
 
 function applyLang(first) {
   document.documentElement.lang = lang;
-  document.title = t('title');
+  document.title = t('docTitle');
   for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
   for (const el of document.querySelectorAll('[data-i18n-ph]')) el.placeholder = t(el.dataset.i18nPh);
   for (const el of document.querySelectorAll('[data-lang]')) el.hidden = el.dataset.lang !== lang;
