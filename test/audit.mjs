@@ -41,7 +41,7 @@ check(scripts[1] === js, 'second <script> is not src/app.js');
 const own = html.replace(heif, '');
 check(!/\ssrc\s*=/.test(own), 'dist/index.html has a src= attribute');
 const urls = own.replace(/http:\/\/www\.w3\.org\/2000\/svg/g, '').match(/https?:\/\/[^\s"'<>)]+/g) || [];
-const allowedLinks = ['https://github.com/catdad-experiments/libheif-js', 'https://github.com/strukturag/libheif', 'https://github.com/dromerosm/dni-protect', 'https://dni-protect.crafted4ai.com/proteger-dni'];
+const allowedLinks = ['https://github.com/catdad-experiments/libheif-js', 'https://github.com/strukturag/libheif', 'https://github.com/dromerosm/dni-protect', 'https://dni-protect.crafted4ai.com/proteger-dni', 'https://crafted4ai.com/'];
 for (const u of urls) check(allowedLinks.includes(u), `dist/index.html references ${u}`);
 for (const u of allowedLinks.filter((x) => x.startsWith('https://github.com/'))) check(new RegExp(`<a href="${u}" rel="noreferrer noopener"`).test(own), `link ${u} is not a plain noreferrer <a>`);
 // The hosted page's own URL appears only as text inside <code> (a command to check the download).

@@ -11,15 +11,25 @@
 <style>{{STYLE}}</style>
 </head>
 <body>
-<header class="top">
-  <h1 data-i18n="title">Proteger DNI</h1>
+<header class="top wrap">
+  <div class="brand">
+    <a class="logo" href="https://crafted4ai.com/" rel="noreferrer noopener">Crafted<span>4</span>AI</a>
+    <span class="brand-sep" aria-hidden="true">/</span>
+    <h1 data-i18n="title">Proteger DNI</h1>
+  </div>
   <div class="top-actions">
     <a id="offline" class="btn ghost" href="/proteger-dni" download="proteger-dni.html" data-i18n="offline">Descargar versión offline</a>
     <button id="lang" class="btn ghost" type="button">English</button>
   </div>
 </header>
 
-<main>
+<main class="wrap">
+  <section class="hero">
+    <p class="eyebrow" data-i18n="heroEyebrow">Herramienta · todo en tu navegador</p>
+    <h2><span data-i18n="heroTitleA">Protege tu DNI</span><br><span class="grad" data-i18n="heroTitleB">antes de enviarlo.</span></h2>
+    <p class="subtitle" data-i18n="heroText">Endereza la foto, pásala a escala de grises, tapa los números que sobran y añade una marca de agua con quién la recibe y para qué. La imagen nunca sale de tu dispositivo.</p>
+  </section>
+
   <section class="privacy">
     <p data-i18n="privacy">Todo se procesa en tu navegador. La imagen no se sube a ningún servidor: la página bloquea cualquier conexión de red.</p>
     <p class="net"><span data-i18n="netLabel">Peticiones de red desde que cargó la página:</span> <strong id="netCount">0</strong> · <span data-i18n="blockedLabel">intentos bloqueados:</span> <strong id="blockedCount">0</strong></p>
@@ -241,7 +251,8 @@
   </section>
 </main>
 
-<footer>
+<footer class="wrap">
+  <p class="made"><a href="https://crafted4ai.com/" rel="noreferrer noopener" data-i18n="madeBy">Un proyecto de Crafted4AI, un taller personal</a></p>
   <p><a href="https://github.com/dromerosm/dni-protect" rel="noreferrer noopener" data-i18n="repo">Código fuente y auditoría en GitHub</a> · <a href="#como-funciona" data-i18n="howLink">Cómo funciona</a></p>
   <p data-i18n="footer">Sin servidor, sin cookies, sin analítica. Puedes comprobarlo en las herramientas de desarrollo del navegador, pestaña Red.</p>
   <p class="credits"><span data-i18n="credits">Las fotos HEIC se decodifican con libheif (LGPL-3.0), incluida sin cambios a partir de libheif-js {{HEIF_VERSION}}:</span> <a href="https://github.com/catdad-experiments/libheif-js" rel="noreferrer noopener">libheif-js</a> · <a href="https://github.com/strukturag/libheif" rel="noreferrer noopener">libheif</a></p>
