@@ -68,7 +68,9 @@ const cfg = wrangler.replace(/^\s*\/\/.*$/gm, '');
 check(!/"main"\s*:/.test(cfg), 'wrangler.jsonc declares a Worker script (main)');
 check(!/run_worker_first|"binding"|kv_namespaces|d1_databases|r2_buckets|services|analytics_engine/.test(cfg), 'wrangler.jsonc declares a binding or worker-first routing');
 const files = readdirSync('dist').sort();
-check(JSON.stringify(files) === JSON.stringify(['_headers', 'index.html', 'robots.txt']), `unexpected files in dist/: ${files}`);
+check(JSON.stringify(files) === JSON.stringify(['_headers', 'index.html', 'proteger-dni', 'robots.txt']), `unexpected files in dist/: ${files}`);
+check(readFileSync('dist/proteger-dni', 'utf8') === html, 'the offline copy differs from index.html');
+check(/\/proteger-dni\n {2}! Content-Type\n {2}Content-Type: application\/octet-stream\n {2}Content-Disposition: attachment/.test(headers), 'the offline copy is not served as an attachment');
 
 if (fails.length) {
   console.error(`AUDIT FAILED (${fails.length})`);

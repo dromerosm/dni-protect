@@ -9,6 +9,9 @@
     "directory": "./dist",
     "not_found_handling": "none"
   },
+  "routes": [
+    { "pattern": "dni-protect.crafted4ai.com", "custom_domain": true }
+  ],
   "workers_dev": false,
   "preview_urls": false
 }

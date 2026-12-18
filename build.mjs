@@ -34,7 +34,13 @@ const html = tpl
 
 // Headers only reach the hosted copy; the meta CSP above also protects the
 // downloaded file. frame-ancestors only works as a header.
-const headers = `/*
+const headers = `/proteger-dni
+  ! Content-Type
+  Content-Type: application/octet-stream
+  Content-Disposition: attachment; filename="proteger-dni.html"
+  Cache-Control: no-transform
+
+/*
   Content-Security-Policy: ${csp}; frame-ancestors 'none'
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
@@ -46,6 +52,10 @@ const headers = `/*
 rmSync('dist', { recursive: true, force: true });
 mkdirSync('dist');
 writeFileSync('dist/index.html', html);
+// The offline copy: the same bytes, served as a download (not text/html), so
+// no edge feature can rewrite or inject into it. Its SHA-256 is printed below
+// so anyone can compare the file they downloaded with a local build.
+writeFileSync('dist/proteger-dni', html);
 writeFileSync('dist/_headers', headers);
 writeFileSync('dist/robots.txt', 'User-agent: *\nDisallow: /\n');
-console.log(`dist/index.html ${Buffer.byteLength(html)} bytes`);
+console.log(`dist/index.html ${Buffer.byteLength(html)} bytes, sha256 ${createHash('sha256').update(html).digest('hex')}`);

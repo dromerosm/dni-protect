@@ -4,9 +4,11 @@ A small web page that prepares a copy of a Spanish ID card (DNI) before you send
 
 **The image never leaves your device.** All the work happens in your browser. The hosted copy and the downloadable copy are the same file.
 
+Live at https://dni-protect.crafted4ai.com. The offline copy is at https://dni-protect.crafted4ai.com/proteger-dni.
+
 ## How to audit it
 
-You can check this yourself, in seven ways:
+You can check this yourself, in eight ways:
 
 1. **No server code.** The site is deployed as a Cloudflare Worker with static assets only. `wrangler.jsonc` has no `main`, so no code of ours runs on any request. Cloudflare serves three files (`index.html`, `_headers`, `robots.txt`) and nothing else.
 2. **No network code in the page.** All our logic is in [`src/app.js`](src/app.js). It never calls `fetch`, `XMLHttpRequest`, `sendBeacon`, `WebSocket`, WebRTC or any other API that can send data, and it never submits a form or navigates with data in a URL.
@@ -20,7 +22,12 @@ You can check this yourself, in seven ways:
    The `<meta>` copy keeps the downloaded file just as locked down when it is opened from disk.
 5. **The build checks itself.** `npm test` builds the page and runs [`test/audit.mjs`](test/audit.mjs). It fails if a network API appears in our code, if the page loads any external resource, if the CSP loosens or no longer matches the code, if the inlined libheif bundle differs from the pinned npm package, or if a Worker script or binding is added.
 6. **The page shows it.** The top of the page shows how many network requests have happened since it loaded (it should stay at 0) and how many the CSP blocked.
-7. **Check it yourself.** Open the browser developer tools, go to the Network tab, process an image and watch: there are no requests. You can also download the offline copy, turn off the network and use it.
+7. **Compare the download with the source.** The offline copy is served as a plain download (`application/octet-stream`), so no edge feature can change it. Its SHA-256 must match the one `npm run build` prints:
+
+   ```bash
+   curl -s https://dni-protect.crafted4ai.com/proteger-dni | shasum -a 256
+   ```
+8. **Check it yourself.** Open the browser developer tools, go to the Network tab, process an image and watch: there are no requests. You can also download the offline copy, turn off the network and use it.
 
 The output is rebuilt from pixels: blacked-out areas cannot be recovered, and the EXIF and GPS data of the original photo are dropped. The PDF is written by a small built-in writer ([`makePdf` in `src/app.js`](src/app.js)) and holds only the images, with no metadata.
 
@@ -50,7 +57,16 @@ npm run dev     # wrangler dev on http://localhost:8788
 
 `src/` holds the template, the CSS and the JS. `build.mjs` inlines them into `dist/index.html`, computes the CSP hashes and writes `dist/_headers`. Don't edit `dist/` by hand.
 
-Deploy (maintainers): `npm run deploy` runs the build, the audit and `wrangler deploy`. Before the first deploy, check that the zone does not inject anything into the HTML (Web Analytics auto-injection, Zaraz, Rocket Loader, email obfuscation). The CSP would block it, but it should not be there at all.
+Deploy (maintainers): `npm run deploy` runs the build, the audit and `wrangler deploy`.
+
+## What Cloudflare adds at the edge
+
+Cloudflare can rewrite HTML responses for features set on the whole zone. Two zone rules, which live in Cloudflare and not in this repo, apply to `dni-protect.crafted4ai.com` only:
+
+- A configuration rule turns off Web Analytics, Zaraz, email obfuscation, Rocket Loader, Automatic HTTPS Rewrites, Cloudflare Fonts and the content converter.
+- A response header rule removes `speculation-rules` (Speed Brain), `NEL` and `Report-To`. Without it, the browser would ask Cloudflare for prefetch rules and could send network error reports.
+
+Cloudflare's bot JavaScript Detections are set for the whole zone and still add a small inline script to the page. The CSP blocks it, so it never runs and never sets a cookie. That is the "blocked attempts" count you see on the page. The offline copy never has it.
 
 ## Hosting cost
 
