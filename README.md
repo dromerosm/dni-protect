@@ -72,6 +72,8 @@ Cloudflare's bot JavaScript Detections are set for the whole zone and still add 
 
 Requests to static assets on Workers are free and unlimited, and no Worker code runs, so the hosting uses no Worker CPU time. Image processing runs on the visitor's device. In local tests on a Mac, preparing a 12-megapixel JPEG took about 13 ms. Decoding an iPhone HEIC of about 2,800 × 1,600 px in Chromium took about 120 ms, and exporting a two-sided PDF about 110 ms.
 
-## License note
+## License
 
-The libheif decoder is LGPL-3.0. It is included unchanged as its own `<script>` block, and the page footer links to its source.
+The code in this repository is under the [MIT License](LICENSE).
+
+The HEIC decoder in the built page is libheif, under LGPL-3.0. It is not stored in this repository: the build takes it from the pinned `libheif-js` npm package and inlines it unchanged as its own `<script>` block, and the page footer links to its source.
