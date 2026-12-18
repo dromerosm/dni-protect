@@ -52,7 +52,12 @@ unlike the real page.
    well-supported card wins.
 5. **Way up.** Front: the dark portrait is on the left. Back: the gold chip
    is left of centre, and the mirrored spot is plain background.
-6. **Template.** Field boxes (`LAYOUT` in `proto.js`) are fractions of the
+6. **Manual corners.** The four corners are handles. Drag them with a mouse
+   or a finger when the outline is wrong. The filled handle is the card's
+   top-left corner. When no card is found, a card-shaped outline appears in
+   the middle of the photo, ready to drag. "Esquinas a mano" brings that
+   outline back at any time, and "Detectar otra vez" runs detection again.
+7. **Template.** Field boxes (`LAYOUT` in `proto.js`) are fractions of the
    card, measured on the Policía's DNI 3.0 specimen after rectifying it. They
    are projected back onto the photo with a small margin.
 
@@ -99,11 +104,31 @@ of correct detections is 0.2–1.2 % of the diagonal (median).
 On tiles, pale-on-pale backs and some stripes, the detector picks a wrong
 quad, and it is just as sure of it as of a right one. Edge support does not
 tell them apart: wrong picks reach 0.98, the same as right ones. So the page
-can't warn by itself. A real version must:
+can't warn by itself. A real version must always show the detected outline
+and the proposed boxes before saving, and let the user fix the corners. The
+prototype now does the second part.
 
-- always show the detected outline and the proposed boxes before saving;
-- let the user drag the four corners;
-- fall back to manual boxes when no card is found.
+### Manual corners (tested in headless Chromium)
+
+- The specimen's front is a case the detector gets wrong (the callout lines
+  in the official image join both cards). Dragging the four handles with the
+  mouse to the hand-measured corners put every corner within 0 px of its
+  target, and the rectified card lines up with the template.
+- A touch drag (CDP touch events, `hasTouch`) moves only the touched corner,
+  by the expected amount, without scrolling the page.
+- A click away from the handles changes nothing. A corner dragged past the
+  photo's edge stops at the edge.
+- A photo with no card gets the default outline and the note "no card found:
+  drag the four corners onto the card".
+
+Two bugs turned up and are fixed:
+
+- The readout above the photo grew by one line when the "adjusted by hand"
+  note appeared, so the photo moved under the pointer mid-drag. The readout
+  is now below the images.
+- The canvas's rounded corners swallowed a press right on the photo's
+  corner, where a failed detection often leaves a handle. The pointer
+  events now go to the figure around the canvas.
 
 ### Template
 
@@ -116,4 +141,6 @@ again, so the stricter profiles cover it.
 
 - Tests on real phone photos (only the specimen and synthetic scenes so far).
 - Older DNI models (2.0), and 4.0 if its layout differs.
-- Draggable corners, and the move into the real page.
+- A magnifier under the finger, for precise corners on a phone.
+- Keyboard control of the corners.
+- The move into the real page.
