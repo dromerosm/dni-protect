@@ -251,6 +251,36 @@ would not have been flagged.
 The back of 3.0 has the thinnest model margin (0.23 on the specimen),
 because 3.0 and 4.0 backs share most of their layout.
 
+### First real photos: one 3.0 card, both sides
+
+Two phone photos of a real DNI 3.0 (HEIC, about 2800x1600), tested locally
+in headless Chromium. The script printed numbers only, and no one looked at
+the images. Temporary copies were deleted afterwards, and the page made no
+request beyond its own origin and `blob:` URLs.
+
+| Photo | Outline ratio (card 1.586) | Edge support | Detection | Model and side |
+|---|---|---|---|---|
+| Front | 1.590 | 0.97 | 179 ms | DNI 3.0, front: 2.79, next 2.0 front 1.99 |
+| Back | 1.591 | 1.00 | 145 ms | was **DNI 4.0**, back: 3.04, next 3.0 back 2.63 |
+
+The back was called 4.0 with a margin of 0.41, so it was not flagged. The
+boxes show why: the 3.0 template's birthplace box is almost twice as wide
+as the 4.0 one (0.39 against 0.22 of the card), and on a real card the
+text is shorter than on the specimen, so the box is half empty. The real
+MRZ also sits a little higher than on the specimen. That wrong pick
+mattered: the 4.0 MRZ box ends at 91.5 % of the height and the 3.0 MRZ
+reaches 96 %, and the 4.0 equipment-number box is shorter too.
+
+So on "Automático" a 3.0 or 4.0 back is no longer split into two models. It
+shows as "DNI 3.0/4.0, reverso", and every field gets a box that covers
+both templates. On this photo the next candidate is then 1.0 behind (2.0
+front, 2.04), and with the hotel profile the bottom of the MRZ and both
+ends of the vertical number are black. A model picked by hand still uses its
+own template.
+
+Not checked: whether the outlines sit exactly on the card's edges. That
+needs someone to look at the photo.
+
 ### Templates
 
 Each model was measured on an image the Policía publishes on

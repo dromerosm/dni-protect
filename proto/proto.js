@@ -102,7 +102,26 @@ const PROFILES = {
   other: { front: ['can', 'support', 'supportLaser'], back: ['equipment', 'mrz', 'backLaser', 'address', 'birthplace', 'parents'] },
 };
 
-const layoutFor = (side) => LAYOUTS[currentModel()][side];
+// The backs of the 3.0 and 4.0 share one layout with small shifts, so the
+// fit can't tell them apart: on a real 3.0 back (2026-12-18) the 4.0
+// template won by 0.41, a "sure" pick. Its MRZ box stops at 91.5 % of the
+// height where the 3.0 MRZ reaches 96 %, so the wrong pick could leave the
+// end of the last line uncovered. On "Automático" a 3.0/4.0 back therefore
+// gets every field's box covering both templates. A model picked by hand
+// keeps its own layout.
+const BACK_ALIKE = ['dni3', 'dni4'];
+const unionBox = (a, b) => {
+  const x0 = Math.min(a[0], b[0]); const y0 = Math.min(a[1], b[1]);
+  return [x0, y0, Math.max(a[0] + a[2], b[0] + b[2]) - x0, Math.max(a[1] + a[3], b[1] + b[3]) - y0];
+};
+const BACK_UNION = (() => {
+  const [a, b] = BACK_ALIKE.map((m) => LAYOUTS[m].back);
+  const out = { ...a, ...b };
+  for (const k of Object.keys(a)) if (k in b) out[k] = unionBox(a[k], b[k]);
+  return out;
+})();
+const backMerged = (side, model) => side === 'back' && BACK_ALIKE.includes(model) && $('model').value === 'auto';
+const layoutFor = (side) => (backMerged(side, currentModel()) ? BACK_UNION : LAYOUTS[currentModel()][side]);
 function profileFor(side) {
   const layout = layoutFor(side);
   const cover = PROFILES[$('profile').value][side].filter((k) => k in layout);
@@ -409,15 +428,20 @@ function chooseCard() {
   const t = performance.now();
   const layouts = autoModel ? LAYOUTS : { [$('model').value]: LAYOUTS[$('model').value] };
   const sides = autoSide ? ['front', 'back'] : [$('side').value];
-  const [best, next] = modelFits(flatten(state.rgba, state.quad), layouts, sides);
+  // A 3.0 and a 4.0 back count as one candidate (see BACK_UNION).
+  const fits = modelFits(flatten(state.rgba, state.quad), layouts, sides)
+    .filter((f, i, all) => !(autoModel && f.side === 'back' && BACK_ALIKE.includes(f.model)
+      && all.findIndex((g) => g.side === 'back' && BACK_ALIKE.includes(g.model)) < i));
+  const [best, next] = fits;
   if (autoModel) state.model = best.model;
   if (autoSide) state.side = best.side;
   const unsure = best.fit - next.fit < MODEL_MARGIN;
-  const name = (f) => [autoModel && MODEL_NAMES[f.model], autoSide && SIDE_NAMES[f.side]].filter(Boolean).join(', ');
+  const modelName = (f) => (autoModel && f.side === 'back' && BACK_ALIKE.includes(f.model) ? 'DNI 3.0/4.0' : MODEL_NAMES[f.model]);
+  const name = (f) => [autoModel && modelName(f), autoSide && SIDE_NAMES[f.side]].filter(Boolean).join(', ');
   state.modelInfo = `card: ${name(best)} (fit ${best.fit.toFixed(2)}, next ${name(next)} ${next.fit.toFixed(2)}, ${(performance.now() - t).toFixed(0)} ms)`
     + (unsure ? ' - unsure: check it, or pick it by hand' : '');
   const q = unsure ? '?' : '';
-  if (autoModel) $('model-auto').textContent = `Automático (${MODEL_NAMES[best.model]}${q})`;
+  if (autoModel) $('model-auto').textContent = `Automático (${modelName(best)}${q})`;
   if (autoSide) $('side-auto').textContent = `Automático (${SIDE_NAMES[best.side]}${q})`;
 }
 
