@@ -1,0 +1,525 @@
+(() => {
+'use strict';
+
+// Everything below runs locally. The page has no network code at all, and its
+// Content-Security-Policy (connect-src 'none', form-action 'none') blocks any
+// connection the browser might attempt. test/audit.mjs fails the build if a
+// network API appears in this file.
+
+const MAX_SIDE = 1600;   // longest side of the output, in pixels
+const JPEG_QUALITY = 0.88;
+
+const I18N = {
+  es: {
+    title: 'Proteger DNI',
+    offline: 'Descargar versión offline',
+    langBtn: 'English',
+    privacy: 'Todo se procesa en tu navegador. La imagen no se sube a ningún servidor: la página bloquea cualquier conexión de red.',
+    netLabel: 'Peticiones de red desde que cargó la página:',
+    blockedLabel: 'intentos bloqueados:',
+    step1: '1. Carga las fotos',
+    front: 'Anverso',
+    back: 'Reverso',
+    dropHint: 'Haz clic o arrastra una imagen',
+    step2: '2. Tacha los datos que no hacen falta',
+    drawHelp: 'Arrastra sobre la imagen para dibujar un rectángulo negro.',
+    tipsTitle: '¿Qué conviene tachar?',
+    tip1: 'El CAN: 6 dígitos abajo a la derecha del anverso. Permite leer el chip por NFC.',
+    tip2: 'El número de soporte (anverso). También aparece en la primera línea de la zona de lectura mecánica del reverso.',
+    tip3: 'El número de equipo (reverso).',
+    tip4: 'La zona de lectura mecánica repite número, nombre y fecha de nacimiento. Tacharla puede hacer que el destinatario rechace la copia: decide según lo que te pidan.',
+    rotate: 'Girar 90°',
+    undo: 'Deshacer',
+    clear: 'Borrar tachones',
+    gray: 'Escala de grises',
+    step3: '3. Marca de agua',
+    purpose: 'Finalidad',
+    purposeDefault: 'SOLO PARA VALIDACIÓN',
+    recipient: 'Destinatario',
+    recipientPh: 'Empresa u organismo',
+    date: 'Fecha',
+    opacity: 'Opacidad',
+    size: 'Tamaño del texto',
+    wmPreview: 'Texto:',
+    step4: '4. Descarga',
+    dlPdf: 'Descargar PDF (las dos caras)',
+    dlFront: 'JPG anverso',
+    dlBack: 'JPG reverso',
+    exportHelp: 'El resultado se genera de nuevo a partir de los píxeles: lo tachado no se puede recuperar y no lleva metadatos de la foto original (EXIF, GPS).',
+    footer: 'Sin servidor, sin cookies, sin analítica. Puedes comprobarlo en las herramientas de desarrollo del navegador, pestaña Red.',
+    errPdf: 'Por ahora solo se aceptan imágenes (JPG, PNG, WebP o HEIC en Safari). Si tienes un PDF, haz una captura o expórtalo como imagen.',
+    errFormat: 'El navegador no puede abrir este archivo. Prueba con JPG o PNG.',
+    timing: (ms) => `Último procesado: ${ms} ms en este dispositivo.`,
+    filePrefix: 'DNI',
+    fileDefault: 'protegido',
+    sideFront: 'anverso',
+    sideBack: 'reverso',
+  },
+  en: {
+    title: 'Protect your ID card',
+    offline: 'Download offline version',
+    langBtn: 'Español',
+    privacy: 'Everything is processed in your browser. The image is never uploaded: the page blocks every network connection.',
+    netLabel: 'Network requests since the page loaded:',
+    blockedLabel: 'blocked attempts:',
+    step1: '1. Load the photos',
+    front: 'Front',
+    back: 'Back',
+    dropHint: 'Click or drop an image',
+    step2: '2. Cover what the recipient does not need',
+    drawHelp: 'Drag over the image to draw a black box.',
+    tipsTitle: 'What should I cover?',
+    tip1: 'The CAN: 6 digits at the bottom right of the front. It lets anyone read the chip over NFC.',
+    tip2: 'The support number (front). It also appears in the first line of the machine-readable zone on the back.',
+    tip3: 'The equipment number (back).',
+    tip4: 'The machine-readable zone repeats the number, name and date of birth. Covering it may make the recipient reject the copy: decide based on what they asked for.',
+    rotate: 'Rotate 90°',
+    undo: 'Undo',
+    clear: 'Clear boxes',
+    gray: 'Grayscale',
+    step3: '3. Watermark',
+    purpose: 'Purpose',
+    purposeDefault: 'FOR VALIDATION ONLY',
+    recipient: 'Recipient',
+    recipientPh: 'Company or agency',
+    date: 'Date',
+    opacity: 'Opacity',
+    size: 'Text size',
+    wmPreview: 'Text:',
+    step4: '4. Download',
+    dlPdf: 'Download PDF (both sides)',
+    dlFront: 'Front JPG',
+    dlBack: 'Back JPG',
+    exportHelp: 'The output is rebuilt from the pixels: covered areas cannot be recovered and the original photo metadata (EXIF, GPS) is gone.',
+    footer: 'No server, no cookies, no analytics. You can check it in your browser developer tools, Network tab.',
+    errPdf: 'Only images are accepted for now (JPG, PNG, WebP, or HEIC in Safari). If you have a PDF, take a screenshot or export it as an image.',
+    errFormat: 'Your browser cannot open this file. Try JPG or PNG.',
+    timing: (ms) => `Last processing: ${ms} ms on this device.`,
+    filePrefix: 'ID',
+    fileDefault: 'protected',
+    sideFront: 'front',
+    sideBack: 'back',
+  },
+};
+
+const $ = (id) => document.getElementById(id);
+let lang = (navigator.language || 'en').toLowerCase().startsWith('es') ? 'es' : 'en';
+const t = (key) => I18N[lang][key];
+
+const newSide = () => ({ bitmap: null, rotation: 0, base: null, rects: [], fileName: '' });
+const state = {
+  active: 'front',
+  gray: true,
+  sides: { front: newSide(), back: newSide() },
+  wm: { purpose: '', recipient: '', date: '', opacity: 0.35, size: 3.5 },
+  drag: null,
+  blocked: 0,
+};
+
+// ---------- i18n ----------
+function defaultDate() {
+  const d = new Date();
+  const m = new Intl.DateTimeFormat(lang === 'es' ? 'es-ES' : 'en-GB', { month: 'short' }).format(d);
+  return `${m.replace('.', '').toUpperCase()} ${d.getFullYear()}`;
+}
+
+function applyLang(first) {
+  document.documentElement.lang = lang;
+  document.title = t('title');
+  for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
+  for (const el of document.querySelectorAll('[data-i18n-ph]')) el.placeholder = t(el.dataset.i18nPh);
+  $('lang').textContent = t('langBtn');
+  for (const key of ['front', 'back']) {
+    const s = state.sides[key];
+    if (s.fileName) $(`hint-${key}`).textContent = s.fileName;
+  }
+  // Swap the default purpose and date only if the user has not edited them.
+  const other = I18N[lang === 'es' ? 'en' : 'es'];
+  if (first || state.wm.purpose === other.purposeDefault) state.wm.purpose = t('purposeDefault');
+  if (first || state.wm.date === state.wm.autoDate) { state.wm.date = defaultDate(); state.wm.autoDate = state.wm.date; }
+  $('wm-purpose').value = state.wm.purpose;
+  $('wm-date').value = state.wm.date;
+  updateWmText();
+  redraw();
+}
+
+// ---------- network transparency ----------
+function refreshNet() {
+  // Resource entries the browser recorded after the page itself loaded.
+  $('netCount').textContent = String(performance.getEntriesByType('resource').length);
+  $('blockedCount').textContent = String(state.blocked);
+}
+document.addEventListener('securitypolicyviolation', () => { state.blocked += 1; refreshNet(); });
+if (typeof PerformanceObserver === 'function') {
+  try { new PerformanceObserver(refreshNet).observe({ type: 'resource', buffered: true }); } catch (_) { /* older browsers */ }
+}
+
+// ---------- loading ----------
+function showError(msg) {
+  const el = $('error');
+  el.textContent = msg || '';
+  el.hidden = !msg;
+}
+
+async function loadFile(key, file) {
+  showError('');
+  if (!file) return;
+  if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) { showError(t('errPdf')); return; }
+  let bmp;
+  try {
+    bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  } catch (_) {
+    showError(t('errFormat'));
+    return;
+  }
+  const s = state.sides[key];
+  if (s.bitmap) s.bitmap.close();
+  s.bitmap = bmp;
+  s.rotation = 0;
+  s.rects = [];
+  s.fileName = file.name;
+  $(`hint-${key}`).textContent = file.name;
+  $(`drop-${key}`).classList.add('loaded');
+  buildBase(s);
+  for (const id of ['editor', 'mark', 'export']) $(id).hidden = false;
+  setActive(key);
+}
+
+function wireDrop(key) {
+  const input = $(`file-${key}`);
+  const zone = $(`drop-${key}`);
+  input.addEventListener('change', () => { loadFile(key, input.files[0]); input.value = ''; });
+  zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('over'); });
+  zone.addEventListener('dragleave', () => zone.classList.remove('over'));
+  zone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    zone.classList.remove('over');
+    loadFile(key, e.dataTransfer.files[0]);
+  });
+}
+
+// ---------- image pipeline ----------
+// base = source rotated, scaled to MAX_SIDE and (optionally) grayscale.
+function buildBase(s) {
+  if (!s.bitmap) { s.base = null; return; }
+  const t0 = performance.now();
+  const w0 = s.bitmap.width;
+  const h0 = s.bitmap.height;
+  const swap = s.rotation % 180 !== 0;
+  let W = swap ? h0 : w0;
+  let H = swap ? w0 : h0;
+  const k = Math.min(1, MAX_SIDE / Math.max(W, H));
+  W = Math.round(W * k);
+  H = Math.round(H * k);
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, W, H);
+  ctx.translate(W / 2, H / 2);
+  ctx.rotate((s.rotation * Math.PI) / 180);
+  ctx.drawImage(s.bitmap, (-w0 * k) / 2, (-h0 * k) / 2, w0 * k, h0 * k);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (state.gray) {
+    const img = ctx.getImageData(0, 0, W, H);
+    const d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const y = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+      d[i] = y; d[i + 1] = y; d[i + 2] = y;
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+  s.base = c;
+  showTiming(performance.now() - t0);
+}
+
+function wmText() {
+  return [state.wm.purpose, state.wm.recipient, state.wm.date]
+    .map((x) => x.trim().toUpperCase())
+    .filter(Boolean)
+    .join(' · ');
+}
+
+function drawWatermark(ctx, W, H) {
+  const text = wmText();
+  if (!text) return;
+  const fs = Math.max(10, Math.round((Math.max(W, H) * state.wm.size) / 100));
+  ctx.save();
+  ctx.font = `700 ${fs}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  const unit = `${text}     `;
+  const uw = ctx.measureText(unit).width;
+  const diag = Math.hypot(W, H);
+  ctx.translate(W / 2, H / 2);
+  ctx.rotate(-Math.PI / 7);
+  const gap = fs * 2.6;
+  let row = 0;
+  for (let y = -diag / 2; y <= diag / 2 + gap; y += gap, row += 1) {
+    const off = (row % 2) * (uw / 2);
+    for (let x = -diag / 2 - uw + off; x <= diag / 2; x += uw) {
+      // A light halo first, so the text reads on dark and light areas alike.
+      ctx.globalAlpha = state.wm.opacity * 0.7;
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = Math.max(1, fs / 8);
+      ctx.strokeText(unit, x, y);
+      ctx.globalAlpha = state.wm.opacity;
+      ctx.fillStyle = '#000';
+      ctx.fillText(unit, x, y);
+    }
+  }
+  ctx.restore();
+}
+
+function compose(s, ctx, W, H, draft) {
+  ctx.drawImage(s.base, 0, 0, W, H);
+  ctx.fillStyle = '#000';
+  for (const r of s.rects) ctx.fillRect(r.x * W, r.y * H, r.w * W, r.h * H);
+  drawWatermark(ctx, W, H);
+  if (draft) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.85)';
+    ctx.fillRect(draft.x * W, draft.y * H, draft.w * W, draft.h * H);
+    ctx.strokeStyle = '#e53935';
+    ctx.lineWidth = Math.max(2, W / 400);
+    ctx.strokeRect(draft.x * W, draft.y * H, draft.w * W, draft.h * H);
+    ctx.restore();
+  }
+}
+
+function cur() { return state.sides[state.active]; }
+
+function redraw() {
+  const s = cur();
+  const c = $('preview');
+  if (!s.base) { c.width = 1; c.height = 1; return; }
+  if (c.width !== s.base.width || c.height !== s.base.height) {
+    c.width = s.base.width;
+    c.height = s.base.height;
+  }
+  compose(s, c.getContext('2d'), c.width, c.height, state.drag && normRect(state.drag));
+  updateButtons();
+}
+
+function showTiming(ms) { $('timing').textContent = t('timing')(Math.round(ms)); }
+
+// ---------- editor ----------
+function setActive(key) {
+  state.active = key;
+  for (const k of ['front', 'back']) {
+    const tab = $(`tab-${k}`);
+    tab.setAttribute('aria-selected', String(k === key));
+    tab.disabled = !state.sides[k].base;
+  }
+  redraw();
+}
+
+function updateButtons() {
+  const s = cur();
+  $('undo').disabled = !s.rects.length;
+  $('clear').disabled = !s.rects.length;
+  $('rotate').disabled = !s.base;
+  $('dl-front').disabled = !state.sides.front.base;
+  $('dl-back').disabled = !state.sides.back.base;
+  $('dl-pdf').disabled = !state.sides.front.base && !state.sides.back.base;
+  for (const k of ['front', 'back']) $(`tab-${k}`).disabled = !state.sides[k].base;
+}
+
+function pointerPos(e) {
+  const r = $('preview').getBoundingClientRect();
+  const clamp = (v) => Math.min(1, Math.max(0, v));
+  return { x: clamp((e.clientX - r.left) / r.width), y: clamp((e.clientY - r.top) / r.height) };
+}
+
+function normRect(d) {
+  return { x: Math.min(d.x0, d.x1), y: Math.min(d.y0, d.y1), w: Math.abs(d.x1 - d.x0), h: Math.abs(d.y1 - d.y0) };
+}
+
+function wireCanvas() {
+  const c = $('preview');
+  c.addEventListener('pointerdown', (e) => {
+    if (!cur().base) return;
+    e.preventDefault();
+    c.setPointerCapture(e.pointerId);
+    const p = pointerPos(e);
+    state.drag = { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+  });
+  c.addEventListener('pointermove', (e) => {
+    if (!state.drag) return;
+    const p = pointerPos(e);
+    state.drag.x1 = p.x;
+    state.drag.y1 = p.y;
+    redraw();
+  });
+  const end = () => {
+    if (!state.drag) return;
+    const r = normRect(state.drag);
+    state.drag = null;
+    if (r.w > 0.004 && r.h > 0.004) cur().rects.push(r);
+    redraw();
+  };
+  c.addEventListener('pointerup', end);
+  c.addEventListener('pointercancel', end);
+}
+
+// ---------- watermark controls ----------
+function updateWmText() { $('wm-text').textContent = wmText(); }
+
+function wireWatermark() {
+  const bind = (id, key, parse) => {
+    $(id).addEventListener('input', (e) => {
+      state.wm[key] = parse ? parse(e.target.value) : e.target.value;
+      updateWmText();
+      redraw();
+    });
+  };
+  bind('wm-purpose', 'purpose');
+  bind('wm-recipient', 'recipient');
+  bind('wm-date', 'date');
+  bind('wm-opacity', 'opacity', (v) => Number(v) / 100);
+  bind('wm-size', 'size', Number);
+}
+
+// ---------- export ----------
+function renderSide(s) {
+  const c = document.createElement('canvas');
+  c.width = s.base.width;
+  c.height = s.base.height;
+  compose(s, c.getContext('2d'), c.width, c.height, null);
+  return c;
+}
+
+function toJpeg(canvas) {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob failed'))), 'image/jpeg', JPEG_QUALITY);
+  });
+}
+
+// Minimal PDF 1.4 writer: one A4 page with each side as a JPEG (DCTDecode)
+// image. No metadata, no fonts, no scripts.
+function makePdf(images) {
+  const enc = new TextEncoder();
+  const parts = [];
+  const offsets = [];
+  let length = 0;
+  const push = (x) => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); length += b.length; };
+  const obj = (n, ...body) => { offsets[n] = length; push(`${n} 0 obj\n`); body.forEach(push); push('\nendobj\n'); };
+
+  const PW = 595.28, PH = 841.89, M = 56, GAP = 28;
+  const slotW = PW - 2 * M;
+  const slotH = (PH - 2 * M - (images.length - 1) * GAP) / images.length;
+  let content = '';
+  images.forEach((im, i) => {
+    const k = Math.min(slotW / im.w, slotH / im.h);
+    const w = im.w * k, h = im.h * k;
+    const x = (PW - w) / 2;
+    const slotTop = PH - M - i * (slotH + GAP);
+    const y = slotTop - slotH + (slotH - h) / 2;
+    content += `q ${w.toFixed(2)} 0 0 ${h.toFixed(2)} ${x.toFixed(2)} ${y.toFixed(2)} cm /Im${i} Do Q\n`;
+  });
+
+  push('%PDF-1.4\n');
+  push(new Uint8Array([0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a]));
+  obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+  const xobjects = images.map((_, i) => `/Im${i} ${5 + i} 0 R`).join(' ');
+  obj(3, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /XObject << ${xobjects} >> >> /Contents 4 0 R >>`);
+  const contentBytes = enc.encode(content);
+  obj(4, `<< /Length ${contentBytes.length} >>\nstream\n`, contentBytes, '\nendstream');
+  images.forEach((im, i) => {
+    obj(5 + i,
+      `<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${im.bytes.length} >>\nstream\n`,
+      im.bytes, '\nendstream');
+  });
+  const count = 4 + images.length;
+  const xref = length;
+  push(`xref\n0 ${count + 1}\n0000000000 65535 f \n`);
+  for (let n = 1; n <= count; n += 1) push(`${String(offsets[n]).padStart(10, '0')} 00000 n \n`);
+  push(`trailer\n<< /Size ${count + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return new Blob(parts, { type: 'application/pdf' });
+}
+
+function slug(s) {
+  return s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase();
+}
+
+function fileName(suffix, ext) {
+  const d = new Date();
+  const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  const who = slug(state.wm.recipient) || t('fileDefault');
+  return [t('filePrefix'), who, suffix, stamp].filter(Boolean).join('-') + ext;
+}
+
+function save(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+async function exportPdf() {
+  const t0 = performance.now();
+  const images = [];
+  for (const key of ['front', 'back']) {
+    const s = state.sides[key];
+    if (!s.base) continue;
+    const c = renderSide(s);
+    const bytes = new Uint8Array(await (await toJpeg(c)).arrayBuffer());
+    images.push({ bytes, w: c.width, h: c.height });
+  }
+  if (!images.length) return;
+  const pdf = makePdf(images);
+  showTiming(performance.now() - t0);
+  save(pdf, fileName('', '.pdf'));
+}
+
+async function exportJpeg(key) {
+  const s = state.sides[key];
+  if (!s.base) return;
+  const t0 = performance.now();
+  const blob = await toJpeg(renderSide(s));
+  showTiming(performance.now() - t0);
+  save(blob, fileName(t(key === 'front' ? 'sideFront' : 'sideBack'), '.jpg'));
+}
+
+// ---------- wiring ----------
+function init() {
+  wireDrop('front');
+  wireDrop('back');
+  wireCanvas();
+  wireWatermark();
+  $('tab-front').addEventListener('click', () => setActive('front'));
+  $('tab-back').addEventListener('click', () => setActive('back'));
+  $('rotate').addEventListener('click', () => {
+    const s = cur();
+    if (!s.bitmap) return;
+    s.rotation = (s.rotation + 90) % 360;
+    s.rects = [];
+    buildBase(s);
+    redraw();
+  });
+  $('undo').addEventListener('click', () => { cur().rects.pop(); redraw(); });
+  $('clear').addEventListener('click', () => { cur().rects = []; redraw(); });
+  $('gray').addEventListener('change', (e) => {
+    state.gray = e.target.checked;
+    buildBase(state.sides.front);
+    buildBase(state.sides.back);
+    redraw();
+  });
+  $('dl-pdf').addEventListener('click', () => exportPdf().catch((e) => showError(String(e))));
+  $('dl-front').addEventListener('click', () => exportJpeg('front').catch((e) => showError(String(e))));
+  $('dl-back').addEventListener('click', () => exportJpeg('back').catch((e) => showError(String(e))));
+  $('lang').addEventListener('click', () => { lang = lang === 'es' ? 'en' : 'es'; applyLang(false); });
+  // The offline copy is this same file; from file:// there is nothing to download.
+  if (location.protocol === 'file:') $('offline').hidden = true;
+  applyLang(true);
+  refreshNet();
+}
+
+init();
+})();

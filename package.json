@@ -1,0 +1,18 @@
+{
+  "name": "dni-protect",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node build.mjs && node test/audit.mjs",
+    "dev": "node build.mjs && wrangler dev --port 8788",
+    "deploy": "node build.mjs && node test/audit.mjs && wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.176.0"
+  },
+  "allowScripts": {
+    "workerd@1.20261216.1": true,
+    "esbuild@0.28.2": true
+  }
+}

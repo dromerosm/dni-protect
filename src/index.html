@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="{{CSP}}">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Proteger DNI</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='7' width='28' height='18' rx='3' fill='%23334'/%3E%3Crect x='6' y='12' width='8' height='9' rx='1' fill='%23ccd'/%3E%3Crect x='17' y='12' width='9' height='2' fill='%23ccd'/%3E%3Crect x='17' y='17' width='6' height='2' fill='%23ccd'/%3E%3C/svg%3E">
+<style>{{STYLE}}</style>
+</head>
+<body>
+<header class="top">
+  <h1 data-i18n="title">Proteger DNI</h1>
+  <div class="top-actions">
+    <a id="offline" class="btn ghost" href="/" download="proteger-dni.html" data-i18n="offline">Descargar versión offline</a>
+    <button id="lang" class="btn ghost" type="button">English</button>
+  </div>
+</header>
+
+<main>
+  <section class="privacy">
+    <p data-i18n="privacy">Todo se procesa en tu navegador. La imagen no se sube a ningún servidor: la página bloquea cualquier conexión de red.</p>
+    <p class="net"><span data-i18n="netLabel">Peticiones de red desde que cargó la página:</span> <strong id="netCount">0</strong> · <span data-i18n="blockedLabel">intentos bloqueados:</span> <strong id="blockedCount">0</strong></p>
+  </section>
+
+  <section class="card">
+    <h2 data-i18n="step1">1. Carga las fotos</h2>
+    <div class="drops">
+      <label class="drop" id="drop-front">
+        <input type="file" id="file-front" accept="image/*">
+        <span class="drop-title" data-i18n="front">Anverso</span>
+        <span class="drop-hint" id="hint-front" data-i18n="dropHint">Haz clic o arrastra una imagen</span>
+      </label>
+      <label class="drop" id="drop-back">
+        <input type="file" id="file-back" accept="image/*">
+        <span class="drop-title" data-i18n="back">Reverso</span>
+        <span class="drop-hint" id="hint-back" data-i18n="dropHint">Haz clic o arrastra una imagen</span>
+      </label>
+    </div>
+    <p id="error" class="error" hidden></p>
+  </section>
+
+  <section class="card" id="editor" hidden>
+    <h2 data-i18n="step2">2. Tacha los datos que no hacen falta</h2>
+    <p class="help" data-i18n="drawHelp">Arrastra sobre la imagen para dibujar un rectángulo negro.</p>
+    <details class="tips">
+      <summary data-i18n="tipsTitle">¿Qué conviene tachar?</summary>
+      <ul>
+        <li data-i18n="tip1">El CAN: 6 dígitos abajo a la derecha del anverso. Permite leer el chip por NFC.</li>
+        <li data-i18n="tip2">El número de soporte (anverso). También aparece en la primera línea de la zona de lectura mecánica del reverso.</li>
+        <li data-i18n="tip3">El número de equipo (reverso).</li>
+        <li data-i18n="tip4">La zona de lectura mecánica repite número, nombre y fecha de nacimiento. Tácharla puede hacer que el destinatario rechace la copia: decide según lo que te pidan.</li>
+      </ul>
+    </details>
+    <div class="toolbar">
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab" id="tab-front" data-i18n="front">Anverso</button>
+        <button type="button" class="tab" id="tab-back" data-i18n="back">Reverso</button>
+      </div>
+      <div class="tools">
+        <button type="button" class="btn" id="rotate" data-i18n="rotate">Girar 90°</button>
+        <button type="button" class="btn" id="undo" data-i18n="undo">Deshacer</button>
+        <button type="button" class="btn" id="clear" data-i18n="clear">Borrar tachones</button>
+        <label class="check"><input type="checkbox" id="gray" checked> <span data-i18n="gray">Escala de grises</span></label>
+      </div>
+    </div>
+    <div class="stage"><canvas id="preview"></canvas></div>
+  </section>
+
+  <section class="card" id="mark" hidden>
+    <h2 data-i18n="step3">3. Marca de agua</h2>
+    <div class="grid">
+      <label><span data-i18n="purpose">Finalidad</span><input type="text" id="wm-purpose" maxlength="60"></label>
+      <label><span data-i18n="recipient">Destinatario</span><input type="text" id="wm-recipient" maxlength="60" data-i18n-ph="recipientPh"></label>
+      <label><span data-i18n="date">Fecha</span><input type="text" id="wm-date" maxlength="30"></label>
+      <label><span data-i18n="opacity">Opacidad</span><input type="range" id="wm-opacity" min="15" max="70" value="35"></label>
+      <label><span data-i18n="size">Tamaño del texto</span><input type="range" id="wm-size" min="2" max="7" step="0.5" value="3.5"></label>
+    </div>
+    <p class="wm-text"><span data-i18n="wmPreview">Texto:</span> <strong id="wm-text"></strong></p>
+  </section>
+
+  <section class="card" id="export" hidden>
+    <h2 data-i18n="step4">4. Descarga</h2>
+    <div class="tools">
+      <button type="button" class="btn primary" id="dl-pdf" data-i18n="dlPdf">Descargar PDF (las dos caras)</button>
+      <button type="button" class="btn" id="dl-front" data-i18n="dlFront">JPG anverso</button>
+      <button type="button" class="btn" id="dl-back" data-i18n="dlBack">JPG reverso</button>
+    </div>
+    <p class="help" data-i18n="exportHelp">El resultado se genera de nuevo a partir de los píxeles: lo tachado no se puede recuperar y no lleva metadatos de la foto original (EXIF, GPS).</p>
+    <p class="help" id="timing"></p>
+  </section>
+</main>
+
+<footer>
+  <p data-i18n="footer">Sin servidor, sin cookies, sin analítica. Puedes comprobarlo en las herramientas de desarrollo del navegador, pestaña Red.</p>
+</footer>
+<script>{{SCRIPT}}</script>
+</body>
+</html>

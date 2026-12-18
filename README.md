@@ -1,0 +1,55 @@
+# dni-protect
+
+A small web page that prepares a copy of a Spanish ID card (DNI) before you send it to someone. It turns the photo grayscale, lets you black out the numbers the recipient does not need, and covers the whole image with a watermark that says who the copy is for and why. The default text is "SOLO PARA VALIDACIÓN", followed by the recipient and the date, and every part of it can be edited.
+
+**The image never leaves your device.** All the work happens in your browser. The hosted copy and the downloadable copy are the same file.
+
+## How to audit it
+
+You can check this yourself, in six ways:
+
+1. **No server code.** The site is deployed as a Cloudflare Worker with static assets only. `wrangler.jsonc` has no `main`, so no code of ours runs on any request. Cloudflare serves three files (`index.html`, `_headers`, `robots.txt`) and nothing else.
+2. **No network code in the page.** All the logic is in [`src/app.js`](src/app.js). It never calls `fetch`, `XMLHttpRequest`, `sendBeacon`, `WebSocket`, WebRTC or any other API that can send data, and it never submits a form or navigates with data in a URL.
+3. **The browser blocks it too.** The page carries a Content-Security-Policy, both as a `<meta>` tag inside the HTML and as an HTTP header:
+   - `default-src 'none'` and `connect-src 'none'`: the browser refuses every connection.
+   - `form-action 'none'`: forms cannot submit.
+   - `base-uri 'none'`: the base URL cannot be changed.
+   - `script-src` and `style-src` are pinned to the SHA-256 hash of the inline code, so no other script can run, not even one injected by a proxy.
+
+   The `<meta>` copy keeps the downloaded file just as locked down when it is opened from disk.
+4. **The build checks itself.** `npm test` builds the page and runs [`test/audit.mjs`](test/audit.mjs). It fails if a network API appears in the code, if the page loads any external resource, if the CSP loosens or no longer matches the code, or if a Worker script or binding is added.
+5. **The page shows it.** The top of the page shows how many network requests have happened since it loaded (it should stay at 0) and how many the CSP blocked.
+6. **Check it yourself.** Open the browser developer tools, go to the Network tab, process an image and watch: there are no requests. You can also download the offline copy, turn off the network and use it.
+
+The output is rebuilt from pixels: blacked-out areas cannot be recovered, and the EXIF and GPS data of the original photo are dropped. The PDF is written by a small built-in writer ([`makePdf` in `src/app.js`](src/app.js)) and holds only the images, with no metadata.
+
+## What to cover
+
+The page shows these hints. The choice is yours:
+
+- The **CAN** (six digits, bottom right of the front). Anyone who has it can read the chip over NFC.
+- The **support number** (front). It also appears in the first line of the machine-readable zone on the back.
+- The **equipment number** (back).
+- The **machine-readable zone** repeats the number, name and date of birth. Covering it may make the recipient reject the copy.
+
+## Limits
+
+- Input is images only: JPG, PNG and WebP, plus HEIC in Safari. PDFs are not read yet, because that would need a PDF renderer such as pdf.js.
+- Output is capped at 1600 px on the long side.
+- There is no automatic detection: you draw the boxes yourself.
+
+## Develop
+
+```bash
+npm install
+npm test        # build + privacy audit
+npm run dev     # wrangler dev on http://localhost:8788
+```
+
+`src/` holds the template, the CSS and the JS. `build.mjs` inlines them into `dist/index.html`, computes the CSP hashes and writes `dist/_headers`. Don't edit `dist/` by hand.
+
+Deploy (maintainers): `npm run deploy` runs the build, the audit and `wrangler deploy`. Before the first deploy, check that the zone does not inject anything into the HTML (Web Analytics auto-injection, Zaraz, Rocket Loader, email obfuscation). The CSP would block it, but it should not be there at all.
+
+## Hosting cost
+
+Requests to static assets on Workers are free and unlimited, and no Worker code runs, so the hosting uses no Worker CPU time. Image processing runs on the visitor's device. In local tests, building the working image from a 12-megapixel photo took about 13 ms.

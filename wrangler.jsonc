@@ -1,0 +1,14 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "dni-protect",
+  "compatibility_date": "2026-12-18",
+  // Assets only. There is no "main": no Worker code runs on any request, so
+  // nothing on Cloudflare can see, store or log what the user processes.
+  // test/audit.mjs fails if a script or a binding is added.
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "none"
+  },
+  "workers_dev": false,
+  "preview_urls": false
+}
