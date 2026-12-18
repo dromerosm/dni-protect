@@ -102,7 +102,7 @@ const PROFILES = {
   other: { front: ['can', 'support', 'supportLaser'], back: ['equipment', 'mrz', 'backLaser', 'address', 'birthplace', 'parents'] },
 };
 
-const layoutFor = (side) => LAYOUTS[$('model').value][side];
+const layoutFor = (side) => LAYOUTS[currentModel()][side];
 function profileFor(side) {
   const layout = layoutFor(side);
   const cover = PROFILES[$('profile').value][side].filter((k) => k in layout);
@@ -114,7 +114,7 @@ const DETECT_SIDE = 1000; // detection runs on a copy with this longest side
 const V = Vision;
 
 const $ = (id) => document.getElementById(id);
-const state = { img: null, rgba: null, quad: null, flipped: false, info: '', manual: false, drag: null, sel: null };
+const state = { img: null, rgba: null, quad: null, flipped: false, info: '', manual: false, drag: null, sel: null, model: 'dni3', modelInfo: '' };
 
 // ---------- geometry ----------
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -255,7 +255,7 @@ function projectRect(M, [x, y, w, h]) {
 // Front: the photo is the darkest large block on the left. Back: the gold
 // chip sits left of centre; turned 180° it would be at the mirrored spot on
 // the right, which is plain pale background.
-function orientationScore(flatRGBA, side, model = $('model').value) {
+function orientationScore(flatRGBA, side, model = currentModel()) {
   const g = V.toGray(flatRGBA);
   const band = (x, y, w, h) => V.bandStats(g, Math.round(x * FLAT_W), Math.round(y * FLAT_H), Math.round(w * FLAT_W), Math.round(h * FLAT_H));
   if (model === 'dni2') {
@@ -286,6 +286,100 @@ function orientationScore(flatRGBA, side, model = $('model').value) {
   return (mirror.mean - chip.mean) + (chip.edges - mirror.edges);  // > 0 when upright
 }
 
+// Which model is this card? Each model's text boxes (all but the photo) are
+// laid on the rectified card, as it lies and turned 180°. For each box we
+// take its mean edge strength over the whole card's mean; a model's fit is
+// its weakest box plus its median box. The right model puts every box on
+// printed text; a wrong one leaves some on plain background, which pulls its
+// weakest box down. Glare (blown-out white) is left out of every mean. Edges come from a twice box-blurred copy, so the fine
+// security pattern and JPEG noise count less than letters. Self-contained
+// (no Vision, no globals) so the same code can be measured on any image.
+function modelFits(flat, layouts, side, detail = false) {
+  const { w: W, h: H, data: d } = flat;
+  let g = new Float32Array(W * H);
+  for (let j = 0, i = 0; j < g.length; j += 1, i += 4) g[j] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+  const blur = (a) => {                       // 3x3 box, separable
+    const t = new Float32Array(a.length); const o = new Float32Array(a.length);
+    for (let y = 0; y < H; y += 1) for (let x = 1; x < W - 1; x += 1) { const i = y * W + x; t[i] = (a[i - 1] + a[i] + a[i + 1]) / 3; }
+    for (let y = 1; y < H - 1; y += 1) for (let x = 0; x < W; x += 1) { const i = y * W + x; o[i] = (t[i - W] + t[i] + t[i + W]) / 3; }
+    return o;
+  };
+  // Glare: pixels blown out to white. They say nothing about any model, so
+  // means skip them, and a box that is nearly all glare counts as neutral.
+  const blown = new Uint8Array(W * H);
+  for (let i = 0; i < g.length; i += 1) blown[i] = g[i] >= 245 ? 1 : 0;
+  g = blur(blur(g));
+  const pad = Math.round(0.02 * W);           // skip the card's own outline
+  // Integral images of the gradient (I) and of the glare mask (B).
+  const I = new Float64Array((W + 1) * (H + 1));
+  const B = new Float64Array((W + 1) * (H + 1));
+  for (let y = 0; y < H; y += 1) {
+    let row = 0; let rowB = 0;
+    for (let x = 0; x < W; x += 1) {
+      const i = y * W + x;
+      const inside = x >= pad && x < W - pad && y >= pad && y < H - pad;
+      row += inside && !blown[i] ? Math.abs(g[i + 1] - g[i - 1]) + Math.abs(g[i + W] - g[i - W]) : 0;
+      rowB += blown[i];
+      I[(y + 1) * (W + 1) + x + 1] = I[y * (W + 1) + x + 1] + row;
+      B[(y + 1) * (W + 1) + x + 1] = B[y * (W + 1) + x + 1] + rowB;
+    }
+  }
+  // Mean of an integral image over a box (card fractions), or null if empty.
+  const mean = (T, bx, by, bw, bh) => {
+    const x0 = Math.max(pad, Math.round(bx * W)); const x1 = Math.min(W - pad, Math.round((bx + bw) * W));
+    const y0 = Math.max(pad, Math.round(by * H)); const y1 = Math.min(H - pad, Math.round((by + bh) * H));
+    if (x1 <= x0 || y1 <= y0) return null;
+    const S = T[y1 * (W + 1) + x1] - T[y0 * (W + 1) + x1] - T[y1 * (W + 1) + x0] + T[y0 * (W + 1) + x0];
+    return S / ((x1 - x0) * (y1 - y0));
+  };
+  // Mean gradient over the box's pixels that are not glare.
+  const clearMean = (bx, by, bw, bh) => {
+    const e = mean(I, bx, by, bw, bh); const b = mean(B, bx, by, bw, bh);
+    return e === null || b > 0.8 ? null : e / (1 - b);
+  };
+  const all = clearMean(0, 0, 1, 1) + 1e-6;
+  const fits = Object.entries(layouts).map(([model, L]) => {
+    const fitOf = (turned) => {
+      const r = [];
+      for (const [key, [bx, by, bw, bh]] of Object.entries(L[side])) {
+        if (key === 'photo') continue;          // a face is mostly smooth: it says nothing about text
+        const box = turned ? [1 - bx - bw, 1 - by - bh, bw, bh] : [bx, by, bw, bh];
+        // A box hidden by glare counts as neutral (the card's average), not as
+        // missing: otherwise the model with the fewest visible boxes would win.
+        const e = clearMean(...box);
+        const v = e === null ? 1 : e / all;
+        r.push(v);
+        if (detail) boxes.push(`${turned ? 'T' : 'U'}:${key}=${v.toFixed(2)}`);
+      }
+      r.sort((a, b) => a - b);
+      return r[0] + r[Math.floor(r.length / 2)];
+    };
+    const boxes = [];
+    return { model, fit: Math.max(fitOf(false), fitOf(true)), ...(detail ? { boxes } : {}) };
+  });
+  return fits.sort((a, b) => b.fit - a.fit);
+}
+
+const MODEL_NAMES = { dni2: 'DNIe 2.0', dni3: 'DNI 3.0', dni4: 'DNI 4.0' };
+const MODEL_MARGIN = 0.15;  // below this gap between the two best fits, say we're unsure
+
+// The model in use: the menu's choice, or the detected one on "Automático".
+const currentModel = () => ($('model').value === 'auto' ? state.model : $('model').value);
+
+// On "Automático", pick the model that fits the current outline best.
+function chooseModel() {
+  state.modelInfo = '';
+  if ($('model').value !== 'auto' || !state.quad) return;
+  const t = performance.now();
+  const fits = modelFits(flatten(state.rgba, state.quad), LAYOUTS, $('side').value);
+  const [best, next] = fits;
+  state.model = best.model;
+  const unsure = best.fit - next.fit < MODEL_MARGIN;
+  state.modelInfo = `model: ${MODEL_NAMES[best.model]} (fit ${best.fit.toFixed(2)}, next ${MODEL_NAMES[next.model]} ${next.fit.toFixed(2)}, ${(performance.now() - t).toFixed(0)} ms)`
+    + (unsure ? ' - unsure: check it, or pick the model by hand' : '');
+  $('model-auto').textContent = `Automático (${MODEL_NAMES[best.model]}${unsure ? '?' : ''})`;
+}
+
 // ---------- drawing ----------
 function drawPoly(ctx, pts, fill, stroke, width) {
   ctx.beginPath();
@@ -311,6 +405,7 @@ function render() {
   const fctx = flat.getContext('2d');
   fctx.clearRect(0, 0, FLAT_W, FLAT_H);
   if (!state.quad) { $('metrics').textContent = state.info; return; }
+  const info = [state.info, state.modelInfo].filter(Boolean).join('\n');
 
   const q = cardQuad();
   const toImg = homography(q, FLAT_W, FLAT_H, true);
@@ -345,7 +440,7 @@ function render() {
     fctx.font = '12px ui-monospace, monospace';
     fctx.fillText(key, r[0] * FLAT_W + 3, r[1] * FLAT_H + 13);
   }
-  $('metrics').textContent = state.manual ? `${state.info}\n${$('metrics').dataset.note}` : state.info;
+  $('metrics').textContent = state.manual ? `${info}\n${$('metrics').dataset.note}` : info;
 }
 
 // ---------- manual corners ----------
@@ -477,6 +572,7 @@ function bindDrag() {
     state.drag = null;
     state.loupe = null;
     zone.style.cursor = 'grab';
+    if (state.manual) chooseModel();
     renderSoon();
   };
   zone.addEventListener('pointerup', end);
@@ -490,6 +586,7 @@ function bindDrag() {
     const c = cardQuad()[state.sel];
     $('corner-live').textContent = `Esquina ${NAMES[state.sel]} de la tarjeta: x ${Math.round(c.x)}, y ${Math.round(c.y)}.`;
   };
+  let keyTimer = 0;
   zone.addEventListener('keydown', (e) => {
     if (!state.quad || e.altKey || e.ctrlKey || e.metaKey) return;
     const moves = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
@@ -506,6 +603,8 @@ function bindDrag() {
       state.quad = state.quad.slice();
       state.quad[j] = { x: Math.min(out.width, Math.max(0, c.x + dx * step)), y: Math.min(out.height, Math.max(0, c.y + dy * step)) };
       setManual('corners adjusted by hand');
+      clearTimeout(keyTimer);
+      keyTimer = setTimeout(() => { chooseModel(); renderSoon(); }, 400);
     } else return;
     e.preventDefault();
     announce();
@@ -533,6 +632,7 @@ async function analyse(img) {
   state.manual = false;
   delete $('metrics').dataset.note;
   let orient = '';
+  chooseModel();
   if (state.quad) {
     const s = orientationScore(flatten(state.rgba, state.quad), $('side').value);
     state.flipped = s < 0;
@@ -548,6 +648,7 @@ async function analyse(img) {
     // Nothing found: start from a card-shaped outline the user can drag.
     state.quad = defaultQuad();
     setManual('no card found: drag the four corners onto the card');
+    state.modelInfo = $('model').value === 'auto' ? 'model: picked once the corners are on the card' : '';
   }
   render();
   return { cards, ms };
@@ -655,6 +756,7 @@ function synthTest(n, seed) {
     const { cards, ms } = detectCards(scene);
     let err = null;
     let orientOk = null;
+    let model = null;
     const top = cards[0];
     if (top) {
       const q = top.quad;
@@ -663,9 +765,12 @@ function synthTest(n, seed) {
       const e1 = Math.max(...q.map((p, k) => dist(p, corners[k])));
       const e2 = Math.max(...q.map((p, k) => dist(p, corners[(k + 2) % 4])));
       err = Math.min(e1, e2) / diag;
-      orientOk = (e1 <= e2) === (orientationScore(flatten(scene, q), side) > 0);
+      const flat = flatten(scene, q);
+      orientOk = (e1 <= e2) === (orientationScore(flat, side, 'dni3') > 0);
+      const fits = modelFits(flat, LAYOUTS, side);
+      model = `${fits[0].model} ${(fits[0].fit - fits[1].fit).toFixed(2)}`;
     }
-    rows.push({ kind, found: !!top, errPct: err === null ? null : +(err * 100).toFixed(2), ms: Math.round(ms), orientOk,
+    rows.push({ kind, found: !!top, errPct: err === null ? null : +(err * 100).toFixed(2), ms: Math.round(ms), orientOk, model,
       n: cards.length, ratio: top ? +top.ratio.toFixed(2) : null, support: top ? +top.support.toFixed(2) : null, areaRel: top ? +(V.polyArea(top.quad) / V.polyArea(corners)).toFixed(2) : null });
   }
   return rows;
@@ -699,18 +804,37 @@ function init() {
   });
   $('side').addEventListener('change', () => state.img && analyse(state.img));
   $('profile').addEventListener('change', render);
-  $('model').addEventListener('change', () => state.img && analyse(state.img));
+  // A new model needs a new orientation check, so detection runs again;
+  // corners placed by hand are kept, and only the model is picked again.
+  $('model').addEventListener('change', () => {
+    if (!state.img) return;
+    if (state.manual) { chooseModel(); render(); } else analyse(state.img);
+  });
   $('showKeep').addEventListener('change', render);
   bindDrag();
   $('flip').addEventListener('click', () => { state.flipped = !state.flipped; render(); });
   // Pick another detected card (a photo with both sides, like the specimen).
   const useCard = (i) => { state.quad = state.cards[i].quad.map(([x, y]) => ({ x, y })); render(); };
   // Orientation score of the current quad, as given and turned 180°.
+  const modelCheck = (side) => {
+    return modelFits(flatten(state.rgba, state.quad), LAYOUTS, side).map((r) => [r.model, +r.fit.toFixed(2)]);
+  };
   const orientCheck = (side) => [0, 2].map((k) => {
     const q = state.quad.map((_, i) => state.quad[(i + k) % 4]);
     return +orientationScore(flatten(state.rgba, q), side).toFixed(1);
   });
-  window.__proto = { synthShot, orientCheck, synthTest, state, LAYOUTS, analyse, useCard, render, ready: true };
+  const modelDebug = (i, side, seed) => {
+    const card = flatten(state.rgba, cardQuad());
+    const r = rng(seed || 1);
+    const kinds = ['plain', 'dark', 'light', 'wood', 'pattern', 'glare', 'portrait'];
+    let sc = null;
+    for (let k = 0; k <= i; k += 1) sc = synthScene(card, r, kinds[k % kinds.length]);
+    const { cards } = detectCards(sc.scene);
+    const f = flatten(sc.scene, cards[0].quad);
+    const c = document.createElement('canvas'); V.toCanvas(f, c);
+    return { url: c.toDataURL('image/jpeg', 0.8), fits: modelFits(f, LAYOUTS, side, true) };
+  };
+  window.__proto = { modelDebug, flat: () => flatten(state.rgba, state.quad), synthShot, orientCheck, modelCheck, synthTest, state, LAYOUTS, analyse, useCard, render, ready: true };
 }
 
 init();

@@ -67,12 +67,22 @@ unlike the real page.
    keys: one screen pixel per press, ten with Shift. Escape lets go. The
    magnifier shows while a corner is picked. A hidden live region reads out
    the corner's name and position for screen readers.
-7. **Template.** A "Modelo" menu picks the card model: DNIe (2.0), 3.0 or
-   4.0. Each has its own field boxes (`LAYOUTS` in `proto.js`), as fractions
-   of the card, projected back onto the photo with a small margin. Profiles
-   list fields by name, so one list works for every model; a field a model
-   doesn't have (the CAN on 2.0) is skipped. Changing the model runs
-   detection again, because the orientation rule depends on it.
+7. **Template.** Each model (DNIe 2.0, 3.0, 4.0) has its own field boxes
+   (`LAYOUTS` in `proto.js`), as fractions of the card, projected back onto
+   the photo with a small margin. Profiles list fields by name, so one list
+   works for every model; a field a model doesn't have (the CAN on 2.0) is
+   skipped.
+8. **Model.** The "Modelo" menu starts on "Automático". For each model, the
+   page lays its text boxes (not the photo) on the straightened card, as it
+   lies and turned 180°, and measures the edges inside each box against the
+   card's average. A model's fit is its weakest box plus its median box: the
+   right model puts every box on printed text, a wrong one leaves some on
+   plain background. The best fit wins, and the menu shows it, for example
+   "Automático (DNI 4.0)". If the two best fits are less than 0.15 apart, a
+   question mark and a note ask the user to check. Blown-out glare is left
+   out of the means, and a box that is almost all glare counts as neutral.
+   It takes 10–50 ms. The choice is made again whenever the corners are
+   moved by hand. Picking a model in the menu overrides it.
 
 ## Results (2026-12-18)
 
@@ -156,6 +166,37 @@ Two bugs turned up and are fixed:
   N moved to the next corner, and Escape cleared the pick. Tab then leaves
   the photo. No page scroll, no console errors.
 
+### Model detection
+
+Fits for the right model and the best wrong one (official images, hand
+corners):
+
+| Source | Front | Back |
+|---|---|---|
+| 3.0 specimen | 2.65 vs 1.69 | 2.40 vs 2.20 |
+| 4.0 official image | 2.30 vs 1.80 | 2.69 vs 2.15 |
+| 2.0 official drawing | 2.34 vs 1.46 | 2.30 vs 1.83 |
+
+On the synthetic scenes (3.0 cards only, 70 per side), counting only those
+where the outline was right:
+
+| Side | Right | Right, flagged unsure | Wrong, flagged unsure | Wrong, not flagged |
+|---|---|---|---|---|
+| Front | 50 | 0 | 3 | 0 |
+| Back | 49 | 2 | 1 | 0 |
+
+All the wrong picks and almost all the flags come from the glare scenes. A
+large white spot hides the fields in the middle of the card, so the evidence
+really is thin there. Two earlier versions were worse. Leaving glare boxes
+out entirely made the model with the fewest visible boxes win, sometimes
+with a large margin. Without any glare handling, 3 of 52 backs were called
+2.0 with margins of 0.24–0.39, so they would not have been flagged.
+
+The back of 3.0 has the thinnest margin (0.20 on the specimen), because 3.0
+and 4.0 backs share most of their layout. With a wrong outline, the fit is
+low and usually flagged: on the specimen's two-card image, the detector's
+wrong outline gives "2.0?" and the corrected outline gives "3.0".
+
 ### Templates
 
 Each model was measured on an image the Policía publishes on
@@ -196,5 +237,6 @@ again, so the stricter profiles cover it.
 
 - Tests on real phone photos (only the specimen and synthetic scenes so far).
 - A real 2.0 card, to correct its rough boxes and check its orientation rule.
-- Telling the model apart automatically (today the user picks it).
+- Model detection on real photos of 2.0 and 4.0 cards, and on 3.0 photos
+  other than the specimen.
 - The move into the real page.
