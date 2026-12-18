@@ -39,6 +39,16 @@ check(!offline.headers.get('set-cookie'), '/proteger-dni sets no cookie');
 const live = Buffer.from(await offline.arrayBuffer());
 check(sha(live) === sha(built), `offline copy matches this build (live ${sha(live).slice(0, 12)}, built ${sha(built).slice(0, 12)})`);
 
+check(!page.headers.get('x-robots-tag'), 'GET / may be indexed (no X-Robots-Tag)');
+check(offline.headers.get('x-robots-tag') === 'noindex', '/proteger-dni is noindex');
+const builtImg = await readFile(new URL('../dist/og-image.png', import.meta.url));
+const img = await get('/og-image.png');
+const liveImg = Buffer.from(await img.arrayBuffer());
+check(img.status === 200 && img.headers.get('content-type') === 'image/png' && liveImg.equals(builtImg), 'og-image.png is served and matches this build');
+for (const f of ['robots.txt', 'sitemap.xml']) {
+  const r = await get('/' + f);
+  check(r.status === 200 && (await r.text()) === (await readFile(new URL('../dist/' + f, import.meta.url), 'utf8')), `${f} matches this build`);
+}
 const missing = await get('/does-not-exist');
 check(missing.status === 404, `unknown path returns 404 (got ${missing.status})`);
 

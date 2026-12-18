@@ -156,3 +156,22 @@ test('the offline copy is the same file, served as a download', async ({ request
   expect(offline.headers()['content-type']).toBe('application/octet-stream');
   expect(Buffer.compare(await offline.body(), await page.body())).toBe(0);
 });
+
+test('search engines may index the page, but not the offline copy', async ({ page, request }) => {
+  const res = await request.get('/');
+  expect(res.headers()['x-robots-tag']).toBeUndefined();
+  expect((await request.get('/proteger-dni')).headers()['x-robots-tag']).toBe('noindex');
+  await page.goto('/');
+  expect(await page.locator('link[rel="canonical"]').getAttribute('href')).toBe('https://dni-protect.crafted4ai.com/');
+  expect(await page.locator('html').getAttribute('lang')).toBe('es');
+  expect(await page.locator('meta[name="robots"]').count()).toBe(0);
+  expect(await page.locator('meta[property="og:image"]').getAttribute('content')).toBe('https://dni-protect.crafted4ai.com/og-image.png');
+  const ld = JSON.parse(await page.locator('script[type="application/ld+json"]').textContent());
+  expect(ld['@type']).toBe('WebApplication');
+  expect(ld.inLanguage).toBe('es');
+  const img = await request.get('/og-image.png');
+  expect(img.headers()['content-type']).toBe('image/png');
+  expect((await img.body()).length).toBeGreaterThan(10000);
+  expect(await (await request.get('/robots.txt')).text()).toContain('Disallow: /proteger-dni');
+  expect(await (await request.get('/sitemap.xml')).text()).toContain('<loc>https://dni-protect.crafted4ai.com/</loc>');
+});

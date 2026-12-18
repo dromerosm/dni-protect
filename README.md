@@ -17,7 +17,7 @@ Live at https://dni-protect.crafted4ai.com. The offline copy is at https://dni-p
 
 You can check this yourself, in eight ways:
 
-1. **No server code.** The site is deployed as a Cloudflare Worker with static assets only. `wrangler.jsonc` has no `main`, so no code of ours runs on any request. Cloudflare serves three files (`index.html`, `_headers`, `robots.txt`) and nothing else.
+1. **No server code.** The site is deployed as a Cloudflare Worker with static assets only. `wrangler.jsonc` has no `main`, so no code of ours runs on any request. Cloudflare serves the page (`index.html`, also at `/proteger-dni` as a download), its `_headers`, and three files for search engines and link previews (`robots.txt`, `sitemap.xml`, `og-image.png`). Nothing else.
 2. **No network code in the page.** All our logic is in [`src/app.js`](src/app.js). It never calls `fetch`, `XMLHttpRequest`, `sendBeacon`, `WebSocket`, WebRTC or any other API that can send data, and it never submits a form or navigates with data in a URL.
 3. **One piece of third-party code, unchanged.** To read iPhone photos (HEIC) in Chrome, Edge and Firefox, the page includes the WebAssembly build of [libheif](https://github.com/strukturag/libheif) from [libheif-js](https://github.com/catdad-experiments/libheif-js) 1.23.7, byte for byte. The version is pinned in `package.json`, and `package-lock.json` holds its npm integrity hash. The bundle carries its `.wasm` binary inside, so it never loads anything. It still contains Emscripten's generic file-loading code, which is never called here, and the CSP would block it anyway. Safari decodes HEIC on its own and does not use it.
 4. **The browser blocks it too.** The page carries a Content-Security-Policy, both as a `<meta>` tag inside the HTML and as an HTTP header:
@@ -70,6 +70,8 @@ npm run check:prod   # compare the live site with your build (run npm run build 
 The first `npm run test:e2e` needs the browsers: `npx playwright install chromium firefox webkit`. Node 22 or later.
 
 `src/` holds the template, the CSS and the JS. `build.mjs` inlines them into `dist/index.html`, computes the CSP hashes and writes `dist/_headers`. Don't edit `dist/` by hand.
+
+Search engines: the page is in Spanish and is its own canonical URL. It carries a description, Open Graph and Twitter tags, and one JSON-LD block (`WebApplication`). Browsers never run a JSON-LD block, and the audit checks it is plain data. The offline copy at `/proteger-dni` is the same content, so it is kept out of the index (`X-Robots-Tag: noindex` and `robots.txt`). The preview image `assets/og-image.png` shows a made-up card, never a real ID. To change it, edit `scripts/og-image.mjs` and run `node scripts/og-image.mjs`.
 
 Deploy (maintainers): `npm run deploy` runs the build, the audit and `wrangler deploy`. Then run `npm run check:prod`.
 

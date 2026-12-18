@@ -23,7 +23,7 @@ function parseHeaders(text) {
   return rules;
 }
 const matches = (pattern, path) => pattern === path || (pattern.endsWith('*') && path.startsWith(pattern.slice(0, -1)));
-const types = { '.html': 'text/html; charset=utf-8', '.txt': 'text/plain; charset=utf-8' };
+const types = { '.png': 'image/png', '.xml': 'application/xml', '.html': 'text/html; charset=utf-8', '.txt': 'text/plain; charset=utf-8' };
 
 const rules = parseHeaders(await readFile(join(root, '_headers'), 'utf8'));
 createServer(async (req, res) => {

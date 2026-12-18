@@ -1,7 +1,7 @@
 // Builds dist/: one self-contained index.html (CSS and JS inlined, CSP pinned to
 // their SHA-256 hashes) plus the _headers file Cloudflare applies to it.
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 
 const css = readFileSync('src/style.css', 'utf8');
 const js = readFileSync('src/app.js', 'utf8');
@@ -25,8 +25,28 @@ export const csp = [
   "base-uri 'none'",
 ].join('; ');
 
+// Structured data for search engines. It is a JSON data block: browsers never
+// run it, so the CSP does not need to allow it.
+export const site = 'https://dni-protect.crafted4ai.com/';
+const jsonld = JSON.stringify({
+  '@context': 'https://schema.org',
+  '@type': 'WebApplication',
+  name: 'Proteger DNI',
+  url: site,
+  inLanguage: 'es',
+  description: 'Prepara una copia de tu DNI antes de enviarla: endereza la foto, pásala a escala de grises, tapa los números que sobran y añade marca de agua. Todo en tu navegador, gratis y sin subir nada.',
+  applicationCategory: 'UtilitiesApplication',
+  operatingSystem: 'Any (web browser)',
+  browserRequirements: 'Requires JavaScript',
+  isAccessibleForFree: true,
+  offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' },
+  image: site + 'og-image.png',
+  publisher: { '@type': 'Person', name: 'Crafted4AI', url: 'https://crafted4ai.com/' },
+});
+
 const html = tpl
   .replace('{{CSP}}', () => csp)
+  .replace('{{JSONLD}}', () => jsonld)
   .replace('{{STYLE}}', () => css)
   .replaceAll('{{HEIF_VERSION}}', () => heifVersion)
   .replace('{{HEIF}}', () => heif)
@@ -43,6 +63,7 @@ const headers = `/proteger-dni
   Content-Type: application/octet-stream
   Content-Disposition: attachment; filename="proteger-dni.html"
   Cache-Control: no-transform
+  X-Robots-Tag: noindex
 
 /*
   Content-Security-Policy: ${csp}; frame-ancestors 'none'
@@ -50,7 +71,6 @@ const headers = `/proteger-dni
   X-Content-Type-Options: nosniff
   Cross-Origin-Opener-Policy: same-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), usb=(), bluetooth=(), payment=()
-  X-Robots-Tag: noindex
 `;
 
 rmSync('dist', { recursive: true, force: true });
@@ -61,5 +81,9 @@ writeFileSync('dist/index.html', html);
 // so anyone can compare the file they downloaded with a local build.
 writeFileSync('dist/proteger-dni', html);
 writeFileSync('dist/_headers', headers);
-writeFileSync('dist/robots.txt', 'User-agent: *\nDisallow: /\n');
+// Search engines may index the page itself; the offline copy is the same
+// content, so it stays out (X-Robots-Tag above and Disallow here).
+writeFileSync('dist/robots.txt', `User-agent: *\nDisallow: /proteger-dni\n\nSitemap: ${site}sitemap.xml\n`);
+writeFileSync('dist/sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${site}</loc></url>\n</urlset>\n`);
+copyFileSync('assets/og-image.png', 'dist/og-image.png');
 console.log(`dist/index.html ${Buffer.byteLength(html)} bytes, sha256 ${createHash('sha256').update(html).digest('hex')}`);
