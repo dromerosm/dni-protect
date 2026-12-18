@@ -12,6 +12,7 @@ const failures = [];
 const check = (ok, msg) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${msg}`); if (!ok) failures.push(msg); };
 
 const built = await readFile(new URL('../dist/proteger-dni', import.meta.url));
+const builtPage = await readFile(new URL('../dist/index.html', import.meta.url));
 const headersFile = await readFile(new URL('../dist/_headers', import.meta.url), 'utf8');
 const expectedCsp = headersFile.match(/^\/\*\n(?:.*\n)*?\s+Content-Security-Policy: (.+)$/m)[1].trim();
 
@@ -22,8 +23,14 @@ check(page.status === 200, `GET / returns 200 (got ${page.status})`);
 check(page.headers.get('content-security-policy') === expectedCsp, 'GET / sends the CSP from this build');
 check(!page.headers.get('set-cookie'), 'GET / sets no cookie');
 for (const h of ['speculation-rules', 'nel', 'report-to']) check(!page.headers.get(h), `GET / has no ${h} header`);
-const html = await page.text();
+const html = Buffer.from(await page.arrayBuffer());
 check(!html.includes('cloudflareinsights'), 'no Web Analytics beacon in the page');
+// Cloudflare's zone-wide JavaScript Detections add one inline <script> right
+// before </body> (the CSP blocks it). Remove that block only, then the page
+// must be byte-identical to the build: any other change fails.
+const jsd = /<script>\(function\(\)\{[^<]*\/cdn-cgi\/challenge-platform\/[^<]*<\/script><\/body>/;
+const served = Buffer.from(html.toString('latin1').replace(jsd, '</body>'), 'latin1');
+check(served.equals(builtPage), `GET / is the built page, apart from Cloudflare's bot script (live ${sha(served).slice(0, 12)}, built ${sha(builtPage).slice(0, 12)})`);
 
 const offline = await get('/proteger-dni');
 check(offline.status === 200, `GET /proteger-dni returns 200 (got ${offline.status})`);
