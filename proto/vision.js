@@ -158,29 +158,6 @@ const Vision = (() => {
     return (1 << order[k]) | (1 << order[other]);
   }
 
-  function otsu(gray) {
-    const hist = new Float64Array(256);
-    const g = gray.data;
-    for (let i = 0; i < g.length; i += 1) hist[Math.max(0, Math.min(255, Math.round(g[i])))] += 1;
-    let total = 0;
-    for (let t = 0; t < 256; t += 1) total += t * hist[t];
-    let wB = 0; let sB = 0; let best = 0; let thr = 127;
-    for (let t = 0; t < 256; t += 1) {
-      wB += hist[t];
-      if (!wB) continue;
-      const wF = g.length - wB;
-      if (!wF) break;
-      sB += t * hist[t];
-      const d = sB / wB - (total - sB) / wF;
-      const v = wB * wF * d * d;
-      if (v > best) { best = v; thr = t; }
-    }
-    const out = new Uint8Array(g.length);
-    for (let i = 0; i < g.length; i += 1) out[i] = g[i] > thr ? 1 : 0;
-    return { w: gray.w, h: gray.h, data: out };
-  }
-
-  // Morphological close (dilate, then erode) with a square of side 2r+1.
   function close(bin, r) { return morph(bin, r, true); }
   function dilate(bin, r) { return morph(bin, r, false); }
   function morph(bin, r, alsoErode) {
@@ -206,16 +183,6 @@ const Vision = (() => {
     return alsoErode ? pass(pass(d, true, false), false, false) : d;
   }
 
-  function invert(bin) {
-    const out = new Uint8Array(bin.data.length);
-    for (let i = 0; i < out.length; i += 1) out[i] = bin.data[i] ? 0 : 1;
-    return { w: bin.w, h: bin.h, data: out };
-  }
-
-  // ---------- regions ----------
-  // 8-connected regions of 1-pixels. For each region big enough, returns its
-  // boundary samples (the extreme pixels of every row and column) and its
-  // pixel count.
   function regions(bin, minBoxArea) {
     const { w, h, data } = bin;
     const seen = new Uint8Array(w * h);
@@ -555,5 +522,5 @@ const Vision = (() => {
     return { mean: sum / (n || 1), edges: lap / (n || 1) };
   }
 
-  return { fromImage, toCanvas, grayScaled, toGray, blur, G5, G3, canny, orientedEdges, houghLines, lineQuads, coverage, otsu, close, dilate, invert, snapQuad, regions, hull, polyArea, reduceToQuad, refineQuad, perspective, apply, warp, bandStats };
+  return { fromImage, toCanvas, grayScaled, toGray, blur, G5, G3, canny, orientedEdges, houghLines, lineQuads, coverage, close, dilate, snapQuad, regions, hull, polyArea, reduceToQuad, refineQuad, perspective, apply, warp, bandStats };
 })();

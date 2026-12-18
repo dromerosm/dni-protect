@@ -110,7 +110,8 @@ function profileFor(side) {
 }
 
 const MARGIN = 0.012;   // extra cover around each field, as a card fraction
-const DETECT_SIDE = 1000; // detection runs on a copy with this longest side
+const DETECT_SIDE = 1000; // detection runs on a copy with this longest side (700 lost accuracy)
+const LINE_QUADS_SNAPPED = 12;
 const V = Vision;
 
 const $ = (id) => document.getElementById(id);
@@ -139,11 +140,10 @@ function quadRatio(q) {
 }
 
 // ---------- detection ----------
-// Returns candidate card quads (image coordinates), best first. Several
-// binary maps are tried, because one threshold does not fit every background:
-// two Canny edge maps (closed, so small gaps join) and an Otsu threshold. In
-// each map both the 1-regions and the 0-regions are candidates: a card is
-// either an edge ring or the area that ring encloses.
+// Returns candidate card quads (image coordinates), best first. Candidates
+// come two ways: regions of two closed Canny edge maps (low and high
+// thresholds, closed so small gaps join), and quads built from the strongest
+// straight lines of a mid-threshold Canny map.
 function detectCards(rgba) {
   const t0 = performance.now();
   const { gray: small, scale } = V.grayScaled(rgba, DETECT_SIDE);
@@ -154,46 +154,58 @@ function detectCards(rgba) {
   // must sit on.
   const fine = V.canny(blur, 20, 60);
   const support = V.orientedEdges(fine);
-  const maps = [V.close(fine, 2), V.close(V.canny(blur, 30, 90), 2), V.close(V.canny(blur, 60, 180), 2), V.otsu(blur)];
+  const mid = V.canny(blur, 30, 90);         // for the line finder below
+  // Two closed edge maps feed the region candidates. On 140 synthetic scenes
+  // (2026-12-18), the other sources once used here (the mid-threshold map,
+  // an Otsu threshold, and the inverse of every map) never found a card
+  // that these two maps and the lines missed; the inverses never found one
+  // at all. Removing them changed no result and cut the median time by a
+  // third. If real photos show a need, they are in the git history.
+  const maps = [V.close(fine, 2), V.close(V.canny(blur, 60, 180), 2)];
   const found = [];
   const rejected = [];
-  for (const m of maps) {
-    for (const bin of [m, V.invert(m)]) {
-      for (const reg of V.regions(bin, imgArea * 0.05)) {
-        const hull = V.hull(reg.pts);
-        const hullArea = V.polyArea(hull);
-        if (hullArea < imgArea * 0.05 || hullArea > imgArea * 0.98) continue;
-        const rough = V.reduceToQuad(hull);
-        if (!rough) continue;
-        // Hull area over the inscribed quad: about 1 for a quadrilateral,
-        // higher for round or many-sided shapes.
-        const fill = hullArea / V.polyArea(rough);
-        // Snap every side onto a straight edge; a region that merged with the
-        // background, or one inside the card, ends up on the real outline or
-        // fails the support test.
-        const snapped = V.snapQuad(V.refineQuad(rough, reg.pts), support, Math.round(0.04 * Math.max(W0, H0)));
-        const q = orderQuad(snapped.quad);
-        const ratio = quadRatio(q);
-        const ratioErr = Math.abs(Math.log(ratio / CARD_RATIO));
-        // The photo's own frame (a border around the whole image) is not a card.
-        const tol = 0.02 * Math.max(W0, H0);
-        const atFrame = [[0, 0], [W0, 0], [W0, H0], [0, H0]].filter(([fx, fy]) => q.some((p) => Math.hypot(p.x - fx, p.y - fy) < tol)).length >= 3;
-        const qa = V.polyArea(q);
-        // Three sides must sit on clear edges; the fourth may be faint (glare,
-        // a pale card on a pale table).
-        const covs = [...snapped.covs].sort((x, y) => x - y);
-        snapped.support = covs.reduce((x, y) => x + y, 0) / 4;
-        if (atFrame || ratioErr > 0.25 || fill > 1.2 || covs[1] < 0.55 || covs[0] < 0.2 || qa < imgArea * 0.04) {
-          rejected.push({ areaPct: +(100 * qa / imgArea).toFixed(1), ratio: +ratio.toFixed(2), fill: +fill.toFixed(2), support: +snapped.support.toFixed(2), quad: q.map((p) => ({ x: p.x / scale, y: p.y / scale })), hull: hull.map((p) => ({ x: p.x / scale, y: p.y / scale })) });
-          continue;
-        }
-        const score = (qa / imgArea) * (1 - ratioErr) * snapped.support ** 2;
-        found.push({ quad: q.map((p) => ({ x: p.x / scale, y: p.y / scale })), score, ratio, fill, support: snapped.support, how: 'poly' });
+  for (const bin of maps) {
+    for (const reg of V.regions(bin, imgArea * 0.05)) {
+      const hull = V.hull(reg.pts);
+      const hullArea = V.polyArea(hull);
+      if (hullArea < imgArea * 0.05 || hullArea > imgArea * 0.98) continue;
+      const rough = V.reduceToQuad(hull);
+      if (!rough) continue;
+      // Hull area over the inscribed quad: about 1 for a quadrilateral,
+      // higher for round or many-sided shapes.
+      const fill = hullArea / V.polyArea(rough);
+      // Snap every side onto a straight edge; a region that merged with the
+      // background, or one inside the card, ends up on the real outline or
+      // fails the support test.
+      const snapped = V.snapQuad(V.refineQuad(rough, reg.pts), support, Math.round(0.04 * Math.max(W0, H0)));
+      const q = orderQuad(snapped.quad);
+      const ratio = quadRatio(q);
+      const ratioErr = Math.abs(Math.log(ratio / CARD_RATIO));
+      // The photo's own frame (a border around the whole image) is not a card.
+      const tol = 0.02 * Math.max(W0, H0);
+      const atFrame = [[0, 0], [W0, 0], [W0, H0], [0, H0]].filter(([fx, fy]) => q.some((p) => Math.hypot(p.x - fx, p.y - fy) < tol)).length >= 3;
+      const qa = V.polyArea(q);
+      // Three sides must sit on clear edges; the fourth may be faint (glare,
+      // a pale card on a pale table).
+      const covs = [...snapped.covs].sort((x, y) => x - y);
+      snapped.support = covs.reduce((x, y) => x + y, 0) / 4;
+      if (atFrame || ratioErr > 0.25 || fill > 1.2 || covs[1] < 0.55 || covs[0] < 0.2 || qa < imgArea * 0.04) {
+        rejected.push({ areaPct: +(100 * qa / imgArea).toFixed(1), ratio: +ratio.toFixed(2), fill: +fill.toFixed(2), support: +snapped.support.toFixed(2), quad: q.map((p) => ({ x: p.x / scale, y: p.y / scale })), hull: hull.map((p) => ({ x: p.x / scale, y: p.y / scale })) });
+        continue;
       }
+      const score = (qa / imgArea) * (1 - ratioErr) * snapped.support ** 2;
+      found.push({ quad: q.map((p) => ({ x: p.x / scale, y: p.y / scale })), score, ratio, fill, support: snapped.support, how: 'poly' });
     }
   }
   // Line candidates: quads built from the strongest straight lines.
-  const lines = V.houghLines(V.canny(blur, 30, 90), 30, Math.round(0.08 * Math.min(W0, H0)));
+  const lines = V.houghLines(mid, 30, Math.round(0.08 * Math.min(W0, H0)));
+  // Snapping is the costly step, so only the best line quads are snapped.
+  // Their rough score uses the same formula as the final one (area x shape
+  // x mean edge cover squared), and near-duplicates are merged first, so one
+  // card can't fill several of the slots. On busy backgrounds there were up
+  // to ~300 quads per photo; keeping 12 changed no synthetic result and cut
+  // the worst case from ~1 s to under 0.2 s.
+  const rough = [];
   for (const raw of V.lineQuads(lines, W0, H0)) {
     const qa0 = V.polyArea(raw);
     if (qa0 < imgArea * 0.04 || qa0 > imgArea * 0.95) continue;
@@ -202,6 +214,16 @@ function detectCards(rgba) {
     if (Math.abs(Math.log(ratio0 / CARD_RATIO)) > 0.25) continue;
     const covs0 = raw.map((p, i) => V.coverage(support, p, raw[(i + 1) % 4])).sort((x, y) => x - y);
     if (covs0[1] < 0.55 || covs0[0] < 0.2) continue;
+    rough.push({ raw, q0, s: (qa0 / imgArea) * (1 - Math.abs(Math.log(ratio0 / CARD_RATIO))) * (covs0.reduce((x, y) => x + y, 0) / 4) ** 2 });
+  }
+  rough.sort((a, b) => b.s - a.s);
+  const shortlist = [];
+  const near = 0.03 * Math.max(W0, H0);
+  for (const r of rough) {
+    if (shortlist.length === LINE_QUADS_SNAPPED) break;
+    if (!shortlist.some((o) => o.q0.every((p, i) => dist(p, r.q0[i]) < near))) shortlist.push(r);
+  }
+  for (const { raw } of shortlist) {
     const snapped = V.snapQuad(raw, support, 4);
     const q = orderQuad(snapped.quad);
     const ratio = quadRatio(q);

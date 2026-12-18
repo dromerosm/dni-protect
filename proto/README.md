@@ -35,13 +35,16 @@ unlike the real page.
 1. **Edges.** Gray copy at most 1000 px wide, Gaussian blur, Canny (L1
    gradient), and the direction of each edge's gradient.
 2. **Candidates, two ways.**
-   - *Regions:* 8-connected regions of closed Canny maps and of an Otsu
-     threshold, and of their inverses. Each region becomes a convex hull,
-     then 4 corners, then lines fitted to its boundary.
+   - *Regions:* 8-connected regions of two closed Canny maps (low and high
+     thresholds). Each region becomes a convex hull, then 4 corners, then
+     lines fitted to its boundary. An Otsu threshold and the inverse of
+     every map were dropped: on 140 synthetic scenes they never found a
+     card that the rest missed.
    - *Lines:* a Hough transform where each edge pixel votes only for lines
      perpendicular to its gradient. The 30 strongest lines are paired into
      near-parallel couples, and two couples that cross at a wide angle make
-     a quad.
+     a quad. Only the 12 best quads (same score as the final ranking,
+     near-duplicates merged) go on to the costly snapping step.
 3. **Snap and check.** Each side moves (±offset, ±6°) to the nearby line
    with the most edge pixels whose gradient crosses that side. Texture
    inside the card has edges in every direction, so it doesn't count. Three
@@ -96,7 +99,7 @@ unlike the real page.
 |---|---|---|
 | Runs under the page's CSP | no, needs `'unsafe-eval'` | yes, without even `'wasm-unsafe-eval'` |
 | Added to the page | 10.9 MB | about 50 kB (not minified) |
-| Detection time, Chromium, M-series Mac | 35–70 ms | 250–380 ms median, up to about 1 s on tiles |
+| Detection time, Chromium, M-series Mac | 35–70 ms | about 140 ms median, under 0.2 s worst case |
 | Network requests | none | none |
 
 The time is spent mostly in the Hough step and the side snapping. Both could
@@ -112,18 +115,59 @@ corner is within 2 % of the card diagonal.
 |---|---|---|---|
 | plain | 10/10 | 10/10 | |
 | dark | 10/10 | 10/10 | |
-| light | 5/10 | 0/10 | the back is as pale as the table |
-| wood stripes | 7/10 | 10/10 | |
+| light | 6/10 | 0/10 | the back is as pale as the table |
+| wood stripes | 7/10 | 9/10 | |
 | tiles / grid | 1/10 | 2/10 | the grid forms real rectangles with the card's shape |
 | glare spot | 10/10 | 10/10 | |
 | portrait (turned 90°) | 10/10 | 10/10 | |
-| **total** | **53/70** | **52/70** | |
+| **total** | **54/70** | **51/70** | |
 
 With OpenCV the same test gave 34/70 and 33/70. That run had a generator bug
 that sometimes put portrait cards partly outside the image, so its portrait
 row is not comparable. The rest is.
 
-The way-up check was right in 104 of 105 correct detections. The corner error
+The way-up check was right in 104 of 105 correct detections.
+
+### Trimming the detector
+
+The first plain-JS detector tried 9 candidate sources per photo and snapped
+every line quad it built. Profiling 140 synthetic scenes showed:
+
+- Building the edge maps took 28–35 % of the time, the region passes
+  22–27 %, and snapping line quads 25–40 % (about 300 snaps per photo on
+  busy backgrounds).
+- The inverse of every map never produced a correct outline. The Otsu map
+  and the mid-threshold region map never produced one that the others
+  missed. Lines plus two region maps cover exactly what all nine covered.
+- In 12 scenes a correct outline was among the candidates but ranked
+  second.
+
+What changed, and what it did:
+
+| Version | Front OK | Back OK | Median | Worst case |
+|---|---|---|---|---|
+| Before | 53 | 52 | 365 / 241 ms | 910 / 1064 ms |
+| Two region maps + lines | 53 | 52 | 264 / 143 ms | 804 / 996 ms |
+| + only the 12 best line quads are snapped | 53 | 52 | 148 / 140 ms | 176 / 173 ms |
+| + review fixes (see below) | 54 | 51 | 145 / 137 ms | 173 / 179 ms |
+
+A review by Codex pointed out that the shortlist's rough score left out the
+shape penalty that the final ranking uses, and that near-duplicates could
+fill several of the 12 slots. Both are fixed. The front gained a light
+scene and the back lost a wood scene. Shortlists of 16 and 24 give the same
+result, so the loss isn't the cutoff. Most likely the merge now keeps a
+slightly worse twin of the right quad.
+
+Tried and dropped:
+
+- Working at 700 px instead of 1000 px: faster, but it lost 1–2 scenes per
+  side.
+- Choosing between outlines with the layout fit (the model-detection
+  score), to fix the 12 ranking misses: much worse (26–45 correct per side).
+- Orientation from the layout fit instead of the per-model rules: 102 of
+  105 against 104, and not checked on 2.0 or 4.0. The rules stay.
+
+Detection now runs in under 0.2 s, so a Web Worker is not needed for speed. The corner error
 of correct detections is 0.2–1.2 % of the diagonal (median).
 
 ### The weak point: confident wrong answers
