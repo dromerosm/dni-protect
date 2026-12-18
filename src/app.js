@@ -427,7 +427,6 @@ function detectSkew(bitmap) {
 function setFine(s, deg) {
   const next = Math.max(-SKEW_RANGE, Math.min(SKEW_RANGE, Math.round(deg * 10) / 10));
   if (next === s.fine) { syncFine(); return; }   // same geometry: keep everything
-  if (s.base && s.rects.length) s.rects = s.rects.map((r) => moveRect(r, s.base.width, s.base.height, s.fine, next));
   s.fine = next;
   buildBase(s);
   syncFine();
@@ -435,8 +434,14 @@ function setFine(s, deg) {
 }
 
 // Boxes follow the image when the angle changes, so nothing they covered is
-// uncovered. The box centre turns and scales with the image; the box grows to
+// uncovered. Each box keeps the rectangle and angle it was drawn with, and is
+// always placed from that original, so moving the slider back and forth never
+// makes it grow. The centre turns and scales with the image; the box becomes
 // the bounding box of the turned original, so it still covers all of it.
+function placeRect(s, r, W, H) {
+  return r.deg === s.fine ? r : moveRect(r, W, H, r.deg, s.fine);
+}
+
 function moveRect(r, W, H, fromDeg, toDeg) {
   const ratio = coverScale(W, H, toDeg) / coverScale(W, H, fromDeg);
   const t = ((toDeg - fromDeg) * Math.PI) / 180;
@@ -500,7 +505,10 @@ function drawWatermark(ctx, W, H) {
 function compose(s, ctx, W, H, draft) {
   ctx.drawImage(s.base, 0, 0, W, H);
   ctx.fillStyle = '#000';
-  for (const r of s.rects) ctx.fillRect(r.x * W, r.y * H, r.w * W, r.h * H);
+  for (const r0 of s.rects) {
+    const r = placeRect(s, r0, s.base.width, s.base.height);
+    ctx.fillRect(r.x * W, r.y * H, r.w * W, r.h * H);
+  }
   drawWatermark(ctx, W, H);
   if (draft) {
     ctx.save();
@@ -582,7 +590,7 @@ function wireCanvas() {
     if (!state.drag) return;
     const r = normRect(state.drag);
     state.drag = null;
-    if (r.w > 0.004 && r.h > 0.004) cur().rects.push(r);
+    if (r.w > 0.004 && r.h > 0.004) cur().rects.push({ ...r, deg: cur().fine });
     redraw();
   };
   c.addEventListener('pointerup', end);
