@@ -103,6 +103,7 @@ footer a:hover{color:var(--fg)}
 .profile-lists{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:1rem 1.5rem}
 .profile-lists h3{font-size:.8rem;text-transform:uppercase;letter-spacing:.12em;color:var(--accent);margin:.25rem 0 .35rem}
 .profile-lists ul{margin:0;padding-left:1.15rem;color:var(--muted);font-size:.92rem;line-height:1.5}
+.profile-note a{color:var(--accent-2);text-underline-offset:2px}
 @media (max-width:768px){.wrap{padding-left:max(1rem,env(safe-area-inset-left));padding-right:max(1rem,env(safe-area-inset-right))}.top{flex-direction:column;align-items:flex-start}.card{padding:1.25rem}.hero{padding:1.5rem 0 1rem}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 [hidden]{display:none!important}

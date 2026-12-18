@@ -25,7 +25,10 @@ const forbidden = [
   /location(\.\w+)?\s*=[^=]/, /location\.(assign|replace|reload)/, /\beval\s*\(/, /new\s+Function/,
   /https?:\/\//, /\bimport\s*\(/,
 ];
-for (const re of forbidden) check(!re.test(js), `src/app.js matches forbidden pattern ${re}`);
+// The only URLs allowed in src/app.js are the legal sources in its SOURCES
+// table (checked below), so the patterns run on the code without that table.
+const jsCode = js.replace(/const SOURCES = \{[^}]*\};/, '');
+for (const re of forbidden) check(!re.test(jsCode), `src/app.js matches forbidden pattern ${re}`);
 check(!/url\s*\(|@import/.test(css), 'src/style.css loads an external resource');
 
 // 2. The only third-party code is the pinned libheif-js bundle, inlined unchanged.
@@ -51,6 +54,27 @@ const urls = own.replace(/http:\/\/www\.w3\.org\/2000\/svg/g, '').match(/https?:
 // Metadata URLs: read by search engines and link previews, never fetched by the page.
 const metaLinks = ['https://dni-protect.crafted4ai.com/', 'https://dni-protect.crafted4ai.com/og-image.png', 'https://schema.org'];
 const allowedLinks = [...metaLinks, 'https://github.com/catdad-experiments/libheif-js', 'https://github.com/strukturag/libheif', 'https://github.com/dromerosm/dni-protect', 'https://dni-protect.crafted4ai.com/proteger-dni', 'https://crafted4ai.com/'];
+// Legal sources cited by the recipient profiles: plain links that open in a new
+// tab (so the photo in this tab is not lost) and send no referrer.
+const legalLinks = [
+  'https://www.boe.es/buscar/act.php?id=BOE-A-2010-6737#a3',
+  'https://www.boe.es/buscar/act.php?id=BOE-A-2010-6737#a25',
+  'https://www.boe.es/buscar/act.php?id=BOE-A-2014-4742#a6',
+  'https://www.boe.es/buscar/act.php?id=BOE-A-2014-4742#a28',
+  'https://www.boe.es/buscar/act.php?id=BOE-A-2021-17461#a5',
+  'https://www.boe.es/buscar/act.php?id=BOE-A-2021-17461#ai',
+  'https://www.boe.es/buscar/act.php?id=BOE-A-2021-17461#ai-2',
+  'https://www.boe.es/buscar/doc.php?id=DOUE-L-2016-80807',
+];
+allowedLinks.push(...legalLinks);
+// They live in the SOURCES table of src/app.js, and the one function that turns
+// them into links must set rel and target. Nothing else may use them.
+const sourcesBlock = (js.match(/const SOURCES = \{([^}]*)\};/) || [])[1] || '';
+const sourceUrls = [...sourcesBlock.matchAll(/'(https:[^']+)'/g)].map((m) => m[1]);
+check(JSON.stringify(sourceUrls) === JSON.stringify(legalLinks), 'SOURCES in src/app.js is not exactly the list of legal links');
+check(/function sourceLink\(text, key\) \{\s*const a = document\.createElement\('a'\);\s*a\.href = SOURCES\[key\];\s*a\.rel = 'noreferrer noopener';\s*a\.target = '_blank';/.test(js), 'sourceLink() does not build a noreferrer link that opens in a new tab');
+check((js.match(/SOURCES\[/g) || []).length === 2, 'SOURCES is read outside setLinkedText() and sourceLink()');
+for (const u of legalLinks) check((own.split(`'${u}'`).length - 1) === 1 && (own.split(u).length - 1) === (own.split(`${u}-`).length - 1) + 1, `legal source ${u} appears outside SOURCES`);
 for (const u of urls) check(allowedLinks.includes(u), `dist/index.html references ${u}`);
 for (const u of allowedLinks.filter((x) => x.startsWith('https://github.com/'))) check(own.includes(`<a href="${u}" rel="noreferrer noopener"`), `link ${u} is not a plain noreferrer <a>`);
 // The hosted page's own URL appears only as text inside <code> (a command to check the download).

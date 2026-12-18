@@ -13,12 +13,12 @@ First you pick who the copy is for. Each profile sets the colour and the waterma
 
 | Profile | Colour | Watermark | Cover | Why |
 |---|---|---|---|---|
-| Bank or regulated firm | colour | light, "SOLO PARA IDENTIFICACIÓN" | the CAN only | Anti-money-laundering law (Ley 10/2010, RD 304/2014 art. 28) requires them to keep a full copy of your ID; covered or edited copies may be rejected. |
-| Hotel or car rental | grayscale | "SOLO PARA REGISTRO DE VIAJEROS" | CAN, equipment number, machine-readable zone | RD 933/2021 requires them to record your details, including the support number, but not to keep a copy. |
-| Rental, job or other company | grayscale | "SOLO PARA VALIDACIÓN" | CAN, support and equipment numbers, machine-readable zone, address, place of birth | No law requires them to keep a copy; the GDPR limits them to the data they need. |
+| Bank or regulated firm | colour | light, "SOLO PARA IDENTIFICACIÓN" | the CAN only | Anti-money-laundering law: they must check your identity with your ID card ([Ley 10/2010, art. 3.2](https://www.boe.es/buscar/act.php?id=BOE-A-2010-6737#a3); [RD 304/2014, art. 6.1.a](https://www.boe.es/buscar/act.php?id=BOE-A-2014-4742#a6)) and keep a copy for ten years, stored so the data can be read correctly ([Ley 10/2010, art. 25](https://www.boe.es/buscar/act.php?id=BOE-A-2010-6737#a25); [RD 304/2014, art. 28.2](https://www.boe.es/buscar/act.php?id=BOE-A-2014-4742#a28)). Covered or edited copies may be rejected. |
+| Hotel or car rental | grayscale | "SOLO PARA REGISTRO DE VIAJEROS" | CAN, equipment number, machine-readable zone; for car rental also the support number | [RD 933/2021, art. 5](https://www.boe.es/buscar/act.php?id=BOE-A-2021-17461#a5) requires a record of your details. Hotels must also record the ID support number ([annex I](https://www.boe.es/buscar/act.php?id=BOE-A-2021-17461#ai)); car rental firms do not ([annex II](https://www.boe.es/buscar/act.php?id=BOE-A-2021-17461#ai-2)). It does not require a copy of the ID. |
+| Rental, job or other company | grayscale | "SOLO PARA VALIDACIÓN" | CAN, support and equipment numbers, machine-readable zone, address, place of birth | In general, no law requires them to keep a copy. The GDPR says data must be "adequate, relevant and limited to what is necessary" ([art. 5.1.c](https://www.boe.es/buscar/doc.php?id=DOUE-L-2016-80807)). |
 | Custom (default) | grayscale | "SOLO PARA VALIDACIÓN" | your choice | |
 
-This is general guidance, not legal advice. The profiles do not place the boxes for you: photos are framed differently, so you still draw them.
+Each profile links its sources in the page. RD 304/2014 art. 28.1 has new wording from RD 813/2026 that applies from 8 April 2028; the page cites art. 28.2, which applies today. This is general guidance, not legal advice. The profiles do not place the boxes for you: photos are framed differently, so you still draw them.
 
 **The image never leaves your device.** All the work happens in your browser. The hosted copy and the downloadable copy are the same file.
 
