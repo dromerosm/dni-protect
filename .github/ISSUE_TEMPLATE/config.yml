@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security issue privately
+    url: https://github.com/dromerosm/dni-protect/security/advisories/new
+    about: Anything that could let the photo leave the browser. Please do not open a public issue.

@@ -626,10 +626,36 @@ function renderSide(s) {
   return c;
 }
 
-function toJpeg(canvas) {
-  return new Promise((resolve, reject) => {
+async function toJpeg(canvas) {
+  const blob = await new Promise((resolve, reject) => {
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob failed'))), 'image/jpeg', JPEG_QUALITY);
   });
+  return new Blob([stripJpegMetadata(new Uint8Array(await blob.arrayBuffer()))], { type: 'image/jpeg' });
+}
+
+// Browsers may add metadata of their own when they encode a canvas (Safari
+// writes a small EXIF block with the colour space and the pixel size). Drop
+// every APP1-APP15 and comment segment before the image data, so the output
+// carries no metadata in any browser. APP0 (JFIF) only says how to read the
+// pixels, so it stays.
+function stripJpegMetadata(b) {
+  if (b[0] !== 0xff || b[1] !== 0xd8) return b;
+  const keep = [b.subarray(0, 2)];
+  let i = 2;
+  while (i + 4 <= b.length && b[i] === 0xff) {
+    const marker = b[i + 1];
+    if (marker === 0xda) break; // start of scan: the rest is image data
+    const end = i + 2 + ((b[i + 2] << 8) | b[i + 3]);
+    if (end > b.length) return b; // malformed: leave it as the browser wrote it
+    const isMetadata = (marker >= 0xe1 && marker <= 0xef) || marker === 0xfe;
+    if (!isMetadata) keep.push(b.subarray(i, end));
+    i = end;
+  }
+  keep.push(b.subarray(i));
+  const out = new Uint8Array(keep.reduce((n, p) => n + p.length, 0));
+  let o = 0;
+  for (const p of keep) { out.set(p, o); o += p.length; }
+  return out;
 }
 
 // Minimal PDF 1.4 writer: one A4 page with each side as a JPEG (DCTDecode)
