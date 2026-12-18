@@ -134,7 +134,7 @@
       <rect class="d-l2" x="48" y="44" width="664" height="208" rx="12"/>
       <text class="d-t" x="380" y="68">2 · CSP: connect-src 'none', form-action 'none', scripts fijados por hash</text>
       <rect class="d-l3" x="88" y="80" width="584" height="162" rx="10"/>
-      <text class="d-t" x="380" y="104">3 · Sandbox: origen opaco, sin cookies ni almacenamiento</text>
+      <text class="d-t" x="380" y="104">3 · Cabeceras: sin cookies, sin referer, no se puede incrustar en otra web</text>
       <rect class="d-l4" x="128" y="116" width="504" height="116" rx="8"/>
       <text class="d-t" x="380" y="140">4 · Código auditado: ninguna API de red (falla el CI si aparece)</text>
       <rect class="d-core" x="290" y="160" width="180" height="56" rx="28"/>
@@ -144,7 +144,7 @@
     <ul class="tech">
       <li><strong>Un único fichero HTML</strong> con el CSS y el JavaScript dentro. No carga nada de fuera: ni fuentes, ni scripts, ni imágenes, ni analítica.</li>
       <li><strong>Política de seguridad (CSP)</strong> en una etiqueta <code>&lt;meta&gt;</code> y en la cabecera HTTP: <code>default-src 'none'</code>, <code>connect-src 'none'</code>, <code>form-action 'none'</code>, <code>base-uri 'none'</code>. Los dos scripts y la hoja de estilos van fijados por su hash SHA-256: no puede ejecutarse ningún otro. <code>'wasm-unsafe-eval'</code> solo permite compilar el decodificador WebAssembly; no permite <code>eval()</code>.</li>
-      <li><strong>Sandbox</strong> en la cabecera CSP (<code>sandbox allow-scripts allow-downloads</code>): la página corre en un origen opaco, sin acceso a cookies ni a ningún almacenamiento del navegador.</li>
+      <li><strong>Cabeceras HTTP</strong>: <code>frame-ancestors 'none'</code> (ninguna web puede incrustar esta página), <code>Referrer-Policy: no-referrer</code>, <code>nosniff</code> y ninguna cookie.</li>
       <li><strong>HEIC</strong> (fotos de iPhone): Safari las abre solo. En Chrome, Edge y Firefox se usa libheif compilado a WebAssembly (libheif-js {{HEIF_VERSION}}, LGPL-3.0), incluido sin cambios y comprobado byte a byte contra el paquete de npm.</li>
       <li><strong>Enderezado</strong>: sobre una copia de 800 px se buscan los bordes casi horizontales y verticales, y se prueba cada ángulo entre −20° y +20° hasta encontrar el que los alinea en líneas más nítidas (bordes de la tarjeta, líneas de texto). Tarda unos 20 ms.</li>
       <li><strong>Tachones</strong>: se pintan en negro sobre los píxeles y la imagen se vuelve a generar desde cero, así que lo tapado no se puede recuperar. Si cambias el ángulo, los tachones giran con la imagen.</li>
@@ -158,14 +158,13 @@
     <h2>No se guarda nada</h2>
     <p>Ni en el servidor ni en tu navegador. Esto es lo que hay en cada sitio:</p>
     <ul class="tech">
-      <li><strong>Cookies</strong>: ninguna. La página no crea cookies, el servidor no envía ninguna cabecera <code>Set-Cookie</code> y, con el sandbox, la página ni siquiera puede leerlas o escribirlas.</li>
-      <li><strong>Almacenamiento del navegador</strong>: nada en localStorage, sessionStorage, IndexedDB, Cache Storage ni service workers. El código no los usa (lo comprueba el CI) y el sandbox los bloquea.</li>
+      <li><strong>Cookies</strong>: ninguna. La página no crea cookies, el servidor no envía ninguna cabecera <code>Set-Cookie</code> y el código no lee ni escribe <code>document.cookie</code> (lo comprueba el CI).</li>
+      <li><strong>Almacenamiento del navegador</strong>: nada en localStorage, sessionStorage, IndexedDB, Cache Storage ni service workers. El código no los usa, y el CI falla si alguno aparece.</li>
       <li><strong>Tu foto</strong> vive solo en la memoria de esta pestaña. Al cerrarla o recargarla, desaparece. La dirección de la página nunca cambia, así que en tu historial no queda nada de lo que haces.</li>
       <li><strong>Lo que descargas</strong> va únicamente a tu carpeta de descargas, y solo cuando pulsas un botón.</li>
       <li><strong>En el servidor</strong>: Cloudflare ve una petición normal para cargar la página (tu IP y tu navegador), como en cualquier web. Nunca recibe la imagen ni nada de lo que escribes. No hay código nuestro en el servidor, ni registros propios, ni analítica: Web Analytics está desactivado para esta dirección.</li>
       <li><strong>Caché</strong>: tu navegador puede guardar una copia de la propia página para cargarla más rápido. Es el mismo fichero para todo el mundo; no contiene datos tuyos.</li>
     </ul>
-    <p class="net"><span>Aislamiento de esta página:</span> <strong id="isolation-es">comprobando…</strong></p>
   </section>
 
   <section class="card about" id="how-it-works" data-lang="en" hidden>
@@ -208,7 +207,7 @@
       <rect class="d-l2" x="48" y="44" width="664" height="208" rx="12"/>
       <text class="d-t" x="380" y="68">2 · CSP: connect-src 'none', form-action 'none', scripts pinned by hash</text>
       <rect class="d-l3" x="88" y="80" width="584" height="162" rx="10"/>
-      <text class="d-t" x="380" y="104">3 · Sandbox: opaque origin, no cookies or storage</text>
+      <text class="d-t" x="380" y="104">3 · Headers: no cookies, no referrer, cannot be embedded in another site</text>
       <rect class="d-l4" x="128" y="116" width="504" height="116" rx="8"/>
       <text class="d-t" x="380" y="140">4 · Audited code: no network API (CI fails if one appears)</text>
       <rect class="d-core" x="290" y="160" width="180" height="56" rx="28"/>
@@ -218,7 +217,7 @@
     <ul class="tech">
       <li><strong>One HTML file</strong> with the CSS and JavaScript inside. It loads nothing from anywhere: no fonts, scripts, images or analytics.</li>
       <li><strong>Content Security Policy</strong> in a <code>&lt;meta&gt;</code> tag and in the HTTP header: <code>default-src 'none'</code>, <code>connect-src 'none'</code>, <code>form-action 'none'</code>, <code>base-uri 'none'</code>. Both scripts and the stylesheet are pinned by SHA-256 hash, so nothing else can run. <code>'wasm-unsafe-eval'</code> only lets the WebAssembly decoder compile; it does not allow <code>eval()</code>.</li>
-      <li><strong>Sandbox</strong> in the CSP header (<code>sandbox allow-scripts allow-downloads</code>): the page runs in an opaque origin, with no access to cookies or any browser storage.</li>
+      <li><strong>HTTP headers</strong>: <code>frame-ancestors 'none'</code> (no site can embed this page), <code>Referrer-Policy: no-referrer</code>, <code>nosniff</code> and no cookies.</li>
       <li><strong>HEIC</strong> (iPhone photos): Safari opens them on its own. In Chrome, Edge and Firefox the page uses libheif compiled to WebAssembly (libheif-js {{HEIF_VERSION}}, LGPL-3.0), included unchanged and checked byte for byte against the npm package.</li>
       <li><strong>Straightening</strong>: on an 800 px copy, it takes the edges that are close to horizontal or vertical and tries every angle from −20° to +20° until they line up into the sharpest lines (card edges, lines of text). It takes about 20 ms.</li>
       <li><strong>Black boxes</strong> are painted over the pixels and the image is rebuilt from scratch, so what they cover cannot be recovered. If you change the angle, the boxes turn with the image.</li>
@@ -232,14 +231,13 @@
     <h2>Nothing is stored</h2>
     <p>Not on the server and not in your browser. Here is what each place holds:</p>
     <ul class="tech">
-      <li><strong>Cookies</strong>: none. The page creates no cookies, the server sends no <code>Set-Cookie</code> header, and with the sandbox the page cannot even read or write them.</li>
-      <li><strong>Browser storage</strong>: nothing in localStorage, sessionStorage, IndexedDB, Cache Storage or service workers. The code does not use them (CI checks it) and the sandbox blocks them.</li>
+      <li><strong>Cookies</strong>: none. The page creates no cookies, the server sends no <code>Set-Cookie</code> header, and the code never reads or writes <code>document.cookie</code> (CI checks it).</li>
+      <li><strong>Browser storage</strong>: nothing in localStorage, sessionStorage, IndexedDB, Cache Storage or service workers. The code does not use them, and CI fails if one appears.</li>
       <li><strong>Your photo</strong> lives only in this tab's memory. Close or reload the tab and it is gone. The page address never changes, so your history keeps nothing about what you do.</li>
       <li><strong>Your downloads</strong> go only to your downloads folder, and only when you press a button.</li>
       <li><strong>On the server</strong>: Cloudflare sees a normal request to load the page (your IP and browser), like any website. It never receives the image or anything you type. There is no code of ours on the server, no logs of ours and no analytics: Web Analytics is off for this address.</li>
       <li><strong>Cache</strong>: your browser may keep a copy of the page itself to load it faster. It is the same file for everyone; it holds no data of yours.</li>
     </ul>
-    <p class="net"><span>Isolation of this page:</span> <strong id="isolation-en">checking…</strong></p>
   </section>
 </main>
 

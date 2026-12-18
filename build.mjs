@@ -33,10 +33,11 @@ const html = tpl
   .replace('{{SCRIPT}}', () => js);
 
 // Headers only reach the hosted copy; the meta CSP above also protects the
-// downloaded file. frame-ancestors and sandbox only work as a header. The
-// sandbox (no allow-same-origin) gives the page an opaque origin, so the
-// browser refuses it cookies, localStorage, sessionStorage, IndexedDB and the
-// Cache API. allow-downloads keeps the PDF/JPG and offline-copy downloads.
+// downloaded file. frame-ancestors only works as a header.
+// No CSP sandbox: it gives the page an opaque origin, so downloads become
+// blob:null/... URLs and browsers drop the file name (the PDF was saved as
+// "null"). Cookies and storage stay unused because the code never touches
+// them, which test/audit.mjs checks.
 const headers = `/proteger-dni
   ! Content-Type
   Content-Type: application/octet-stream
@@ -44,7 +45,7 @@ const headers = `/proteger-dni
   Cache-Control: no-transform
 
 /*
-  Content-Security-Policy: ${csp}; frame-ancestors 'none'; sandbox allow-scripts allow-downloads
+  Content-Security-Policy: ${csp}; frame-ancestors 'none'
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   Cross-Origin-Opener-Policy: same-origin
