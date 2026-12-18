@@ -6,7 +6,10 @@ import { readdirSync, readFileSync } from 'node:fs';
 const fails = [];
 const check = (ok, msg) => { if (!ok) fails.push(msg); };
 
-const js = readFileSync('src/app.js', 'utf8');
+// The page's own script is these files joined in this order (as build.mjs does).
+const sources = ['src/vision.js', 'src/card.js', 'src/app.js'];
+const app = readFileSync('src/app.js', 'utf8');
+const js = sources.map((f) => readFileSync(f, 'utf8')).join('\n');
 const css = readFileSync('src/style.css', 'utf8');
 const html = readFileSync('dist/index.html', 'utf8');
 const headers = readFileSync('dist/_headers', 'utf8');
@@ -25,10 +28,12 @@ const forbidden = [
   /location(\.\w+)?\s*=[^=]/, /location\.(assign|replace|reload)/, /\beval\s*\(/, /new\s+Function/,
   /https?:\/\//, /\bimport\s*\(/,
 ];
-// The only URLs allowed in src/app.js are the legal sources in its SOURCES
-// table (checked below), so the patterns run on the code without that table.
-const jsCode = js.replace(/const SOURCES = \{[^}]*\};/, '');
-for (const re of forbidden) check(!re.test(jsCode), `src/app.js matches forbidden pattern ${re}`);
+// The only URLs allowed are the legal sources in the SOURCES table of
+// src/app.js (checked below), so the patterns run on the code without it.
+for (const f of sources) {
+  const code = readFileSync(f, 'utf8').replace(/const SOURCES = \{[^}]*\};/, '');
+  for (const re of forbidden) check(!re.test(code), `${f} matches forbidden pattern ${re}`);
+}
 check(!/url\s*\(|@import/.test(css), 'src/style.css loads an external resource');
 
 // 2. The only third-party code is the pinned libheif-js bundle, inlined unchanged.
@@ -45,7 +50,7 @@ let ld = null;
 try { ld = JSON.parse(dataBlocks[0][1]); } catch { /* reported below */ }
 check(ld && ld['@type'] === 'WebApplication' && !/<|\bfunction\b|=>/.test(dataBlocks[0][1]), 'the JSON-LD block is not plain WebApplication data');
 check(scripts[0] === heif, 'first <script> is not the unchanged libheif-js bundle');
-check(scripts[1] === js, 'second <script> is not src/app.js');
+check(scripts[1] === js, 'second <script> is not src/vision.js + src/card.js + src/app.js');
 
 // 3. The built page (outside the vendor bundle) loads nothing from anywhere.
 const own = html.replace(heif, '');
@@ -69,10 +74,10 @@ const legalLinks = [
 allowedLinks.push(...legalLinks);
 // They live in the SOURCES table of src/app.js, and the one function that turns
 // them into links must set rel and target. Nothing else may use them.
-const sourcesBlock = (js.match(/const SOURCES = \{([^}]*)\};/) || [])[1] || '';
+const sourcesBlock = (app.match(/const SOURCES = \{([^}]*)\};/) || [])[1] || '';
 const sourceUrls = [...sourcesBlock.matchAll(/'(https:[^']+)'/g)].map((m) => m[1]);
 check(JSON.stringify(sourceUrls) === JSON.stringify(legalLinks), 'SOURCES in src/app.js is not exactly the list of legal links');
-check(/function sourceLink\(text, key\) \{\s*const a = document\.createElement\('a'\);\s*a\.href = SOURCES\[key\];\s*a\.rel = 'noreferrer noopener';\s*a\.target = '_blank';/.test(js), 'sourceLink() does not build a noreferrer link that opens in a new tab');
+check(/function sourceLink\(text, key\) \{\s*const a = document\.createElement\('a'\);\s*a\.href = SOURCES\[key\];\s*a\.rel = 'noreferrer noopener';\s*a\.target = '_blank';/.test(app), 'sourceLink() does not build a noreferrer link that opens in a new tab');
 check((js.match(/SOURCES\[/g) || []).length === 2, 'SOURCES is read outside setLinkedText() and sourceLink()');
 for (const u of legalLinks) check((own.split(`'${u}'`).length - 1) === 1 && (own.split(u).length - 1) === (own.split(`${u}-`).length - 1) + 1, `legal source ${u} appears outside SOURCES`);
 for (const u of urls) check(allowedLinks.includes(u), `dist/index.html references ${u}`);

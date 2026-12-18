@@ -8,6 +8,7 @@
 
 const MAX_SIDE = 1600;   // longest side of the output, in pixels
 const JPEG_QUALITY = 0.88;
+const SRC_SIDE = 2400;   // longest side of the copy the card is found and rectified from
 
 const I18N = {
   es: {
@@ -75,7 +76,28 @@ const I18N = {
     back: 'Reverso',
     dropHint: 'Haz clic o arrastra una imagen',
     step2: '3. Tacha los datos que no hacen falta',
-    drawHelp: 'La foto se endereza sola al cargarla; puedes ajustarlo con el control. Después, arrastra sobre la imagen para dibujar un rectángulo negro.',
+    drawHelp: 'Si encuentra la tarjeta, la endereza por sus cuatro esquinas y tapa los campos del perfil elegido. Revisa siempre el resultado: arrastra sobre la imagen para añadir más rectángulos negros, deshaz o ajusta las esquinas. Si no la encuentra, la foto se endereza sola y tapas tú.',
+    models: { dni2: 'DNIe 2.0', dni3: 'DNI 3.0', dni4: 'DNI 4.0', merged: 'DNI 3.0 o 4.0' },
+    cardFound: (model, side) => `Tarjeta encontrada: ${model}, ${side}. Está enderezada por sus esquinas y lleva tapados los campos del perfil.`,
+    cardFoundCustom: (model, side) => `Tarjeta encontrada: ${model}, ${side}. Está enderezada por sus esquinas. Con el perfil Personalizado no se tapa nada solo: dibuja tú los rectángulos.`,
+    cardCheck: 'Comprueba que cada caja negra cae sobre su dato antes de descargar.',
+    cardUnsure: 'No estoy seguro del modelo: comprueba las cajas con cuidado o elige el modelo.',
+    cardSideSwap: (side) => `La foto parece el ${side}: se tapan los campos del ${side}.`,
+    cardNone: 'No he encontrado la tarjeta. Puedes marcar sus esquinas o tapar a mano sobre la foto entera.',
+    cardWhole: 'Usas la foto entera: endereza y tapa a mano.',
+    cornersHelp: 'Arrastra cada esquina verde hasta la esquina de la tarjeta; la lupa te ayuda. Con teclado: 1 a 4 eligen esquina, las flechas la mueven y Mayúsculas más flecha va más rápido. Después pulsa «Listo».',
+    corners: 'Ajustar esquinas',
+    markCorners: 'Marcar esquinas',
+    cornersDone: 'Listo',
+    useWhole: 'Usar la foto entera',
+    dropDrawn: 'Se quitarán los rectángulos que has dibujado, porque no encajan en la otra imagen. ¿Seguir?',
+    useCard: 'Usar solo la tarjeta',
+    rotate180: 'Girar 180°',
+    modelLabel: 'Modelo',
+    modelAuto: 'Automático',
+    cornerNames: ['superior izquierda', 'superior derecha', 'inferior derecha', 'inferior izquierda'],
+    cornerLive: (name, x, y) => `Esquina ${name}: x ${x}, y ${y}.`,
+    cornerArea: 'Foto con las cuatro esquinas de la tarjeta',
     tipsTitle: '¿Qué conviene tachar?',
     rotate: 'Girar 90°',
     straighten: 'Enderezar',
@@ -175,7 +197,28 @@ const I18N = {
     back: 'Back',
     dropHint: 'Click or drop an image',
     step2: '3. Cover what the recipient does not need',
-    drawHelp: 'The photo is straightened when it loads; you can adjust it with the slider. Then drag over the image to draw a black box.',
+    drawHelp: 'If the card is found, it is straightened by its four corners and the fields for the chosen profile are covered. Always check the result: drag over the image to add more black boxes, undo, or adjust the corners. If it is not found, the photo is straightened and you cover by hand.',
+    models: { dni2: 'DNIe 2.0', dni3: 'DNI 3.0', dni4: 'DNI 4.0', merged: 'DNI 3.0 or 4.0' },
+    cardFound: (model, side) => `Card found: ${model}, ${side}. It is straightened by its corners and the profile's fields are covered.`,
+    cardFoundCustom: (model, side) => `Card found: ${model}, ${side}. It is straightened by its corners. The Custom profile covers nothing by itself: draw the boxes yourself.`,
+    cardCheck: 'Check that each black box sits on its field before you download.',
+    cardUnsure: 'Not sure about the model: check the boxes carefully, or pick the model.',
+    cardSideSwap: (side) => `The photo looks like the ${side}: the ${side} fields are covered.`,
+    cardNone: 'The card was not found. You can mark its corners, or cover by hand on the whole photo.',
+    cardWhole: 'Using the whole photo: straighten and cover by hand.',
+    cornersHelp: 'Drag each green corner onto the corner of the card; the magnifier helps. With a keyboard: 1 to 4 pick a corner, the arrows move it, and Shift plus an arrow moves faster. Then press "Done".',
+    corners: 'Adjust corners',
+    markCorners: 'Mark corners',
+    cornersDone: 'Done',
+    useWhole: 'Use the whole photo',
+    dropDrawn: 'The boxes you drew will be removed, because they do not fit the other picture. Continue?',
+    useCard: 'Use only the card',
+    rotate180: 'Rotate 180°',
+    modelLabel: 'Model',
+    modelAuto: 'Automatic',
+    cornerNames: ['top left', 'top right', 'bottom right', 'bottom left'],
+    cornerLive: (name, x, y) => `Corner ${name}: x ${x}, y ${y}.`,
+    cornerArea: 'Photo with the four corners of the card',
     tipsTitle: 'What should I cover?',
     rotate: 'Rotate 90°',
     straighten: 'Straighten',
@@ -259,7 +302,11 @@ const PROFILES = {
   other: { gray: true, purposeKey: 'purposeDefault', opacity: 0.35, size: 3.5 },
 };
 
-const newSide = () => ({ bitmap: null, rotation: 0, fine: 0, autoFine: 0, base: null, rects: [], fileName: '' });
+// card: the outline, model, side and way up (Card.judge), or null. useCard:
+// the editor shows the card rectified by its corners instead of the photo.
+// edit: the four corners while the user adjusts them (photo pixels of pix).
+const newSide = () => ({ bitmap: null, rotation: 0, fine: 0, autoFine: 0, base: null, rects: [], fileName: '',
+  pix: null, pixCanvas: null, card: null, useCard: false, choice: 'auto', edit: null, sel: null });
 const state = {
   active: 'front',
   gray: true,
@@ -269,6 +316,7 @@ const state = {
   // language switch; it is cleared as soon as the user types their own text.
   wm: { purpose: '', purposeKey: 'purposeDefault', recipient: '', date: '', opacity: 0.35, size: 3.5 },
   drag: null,
+  corner: null,   // the corner being dragged: { i, dx, dy, id }
   blocked: 0,
 };
 
@@ -298,6 +346,7 @@ function applyLang(first) {
   $('wm-date').value = state.wm.date;
   renderProfile();
   updateWmText();
+  syncCardTools();
   redraw();
 }
 
@@ -340,7 +389,9 @@ function setProfile(key) {
     buildBase(state.sides.front);
     buildBase(state.sides.back);
   }
+  for (const k of ['front', 'back']) autoBoxes(state.sides[k]);
   renderProfile();
+  syncCardTools();
   updateWmText();
   redraw();
 }
@@ -441,9 +492,11 @@ async function loadFile(key, file) {
   s.fileName = file.name;
   s.autoFine = -detectSkew(bmp);   // rotate against the detected tilt
   s.fine = s.autoFine;
+  findCard(s, key);
   $(`hint-${key}`).textContent = file.name;
   $(`drop-${key}`).classList.add('loaded');
   buildBase(s);
+  autoBoxes(s);
   showTiming(performance.now() - tLoad);  // decode + rotate + scale + grayscale
   for (const id of ['editor', 'mark', 'export']) $(id).hidden = false;
   setActive(key);
@@ -466,6 +519,7 @@ function wireDrop(key) {
 // base = source rotated, scaled to MAX_SIDE and (optionally) grayscale.
 function buildBase(s) {
   if (!s.bitmap) { s.base = null; return; }
+  if (s.useCard && s.card) { buildCardBase(s); return; }
   const t0 = performance.now();
   const w0 = s.bitmap.width;
   const h0 = s.bitmap.height;
@@ -491,15 +545,116 @@ function buildBase(s) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   if (state.gray) {
     const img = ctx.getImageData(0, 0, W, H);
-    const d = img.data;
-    for (let i = 0; i < d.length; i += 4) {
-      const y = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
-      d[i] = y; d[i + 1] = y; d[i + 2] = y;
-    }
+    toGray(img.data);
     ctx.putImageData(img, 0, 0);
   }
   s.base = c;
   showTiming(performance.now() - t0);
+}
+
+function toGray(d) {
+  for (let i = 0; i < d.length; i += 4) {
+    const y = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+    d[i] = y; d[i + 1] = y; d[i + 2] = y;
+  }
+}
+
+// ---------- card ----------
+// The card, found in a copy of the photo (pix, at most SRC_SIDE) and drawn
+// flat from its four corners. Nothing here leaves the page either: it is
+// plain arithmetic on pixels (vision.js, card.js).
+function findCard(s, key) {
+  const t0 = performance.now();
+  const k = Math.min(1, SRC_SIDE / Math.max(s.bitmap.width, s.bitmap.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(s.bitmap.width * k);
+  c.height = Math.round(s.bitmap.height * k);
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(s.bitmap, 0, 0, c.width, c.height);
+  const d = ctx.getImageData(0, 0, c.width, c.height);
+  s.pix = { w: c.width, h: c.height, data: d.data };
+  s.pixCanvas = c;
+  s.key = key;
+  s.choice = 'auto';
+  s.card = Card.find(s.pix, key, s.choice);
+  s.useCard = !!(s.card && s.card.confident);
+  s.edit = null;
+  showTiming(performance.now() - t0);
+}
+
+function buildCardBase(s) {
+  const W = MAX_SIDE;
+  const H = Math.round(W / Card.CARD_RATIO);
+  const img = Card.rectify(s.pix, s.card.quad, s.card.flipped, W, H);
+  if (state.gray) toGray(img.data);
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  c.getContext('2d').putImageData(new ImageData(img.data, W, H), 0, 0);
+  s.base = c;
+}
+
+// Replaces the proposed boxes with those of the current profile. Boxes the
+// user drew stay.
+function autoBoxes(s) {
+  s.rects = s.rects.filter((r) => !r.field);
+  if (!s.useCard || !s.card) return;
+  for (const b of Card.boxes(s.card, state.profile)) s.rects.push({ x: b.x, y: b.y, w: b.w, h: b.h, deg: 0, field: b.field });
+}
+
+// Starts the card again from new corners or a new model choice. Boxes the
+// user drew are moved onto the new card, so they keep covering the same spot
+// of the photo.
+function rejudge(s, quad) {
+  const before = s.useCard && s.card ? { quad: s.card.quad, flipped: s.card.flipped } : null;
+  const drawn = s.rects.filter((r) => !r.field);
+  s.card = Card.judge(s.pix, Card.orderQuad(quad), s.key, s.choice);
+  s.useCard = true;
+  s.rects = before ? Card.carry(drawn, before, s.card) : [];
+  buildBase(s);
+  autoBoxes(s);
+}
+
+function cardStatus(s) {
+  if (!s.bitmap) return '';
+  if (s.edit) return t('cornersHelp');
+  if (!s.useCard) return s.card && s.card.confident ? t('cardWhole') : t('cardNone');
+  const c = s.card;
+  const sideName = t(c.side === 'front' ? 'sideFront' : 'sideBack');
+  const model = t('models')[c.merged ? 'merged' : c.model];
+  const parts = [t(state.profile === 'custom' ? 'cardFoundCustom' : 'cardFound')(model, sideName)];
+  if (c.side !== s.key) parts.push(t('cardSideSwap')(sideName));
+  if (c.unsure || !c.confident) parts.push(t('cardUnsure'));
+  parts.push(t('cardCheck'));
+  return parts.join(' ');
+}
+
+// Shows the card tools that fit the active side's state.
+function syncCardTools() {
+  const s = cur();
+  const status = $('card-status');
+  status.textContent = cardStatus(s);
+  status.hidden = !s.bitmap;
+  status.classList.toggle('warn', !!s.bitmap && (!s.useCard || !!s.edit || s.card.unsure || !s.card.confident || s.card.side !== s.key));
+  const editing = !!s.edit;
+  $('corners').hidden = editing || !s.bitmap;
+  $('corners').textContent = t(s.card ? 'corners' : 'markCorners');
+  $('corners-done').hidden = !editing;
+  $('whole').hidden = editing || !s.card;
+  $('whole').textContent = t(s.useCard ? 'useWhole' : 'useCard');
+  $('model-box').hidden = editing || !s.useCard;
+  $('model').value = s.choice;
+  $('rotate').textContent = t(s.useCard ? 'rotate180' : 'rotate');
+  $('preview').tabIndex = editing ? 0 : -1;
+  if (editing) $('preview').setAttribute('aria-label', t('cornerArea'));
+  else $('preview').removeAttribute('aria-label');
+  // While the corners move, only "Done" applies. On the rectified card the
+  // straightening slider has nothing to do, so it is hidden too.
+  for (const id of ['rotate', 'undo', 'clear']) $(id).hidden = editing;
+  $('gray').closest('label').hidden = editing;
+  $('fine').closest('label').hidden = editing || s.useCard;
+  $('auto-straight').hidden = editing || s.useCard;
 }
 
 function coverScale(W, H, deg) {
@@ -619,7 +774,8 @@ function setFine(s, deg) {
 // makes it grow. The centre turns and scales with the image; the box becomes
 // the bounding box of the turned original, so it still covers all of it.
 function placeRect(s, r, W, H) {
-  return r.deg === s.fine ? r : moveRect(r, W, H, r.deg, s.fine);
+  // On the rectified card there is no straightening angle: boxes stay put.
+  return s.useCard || r.deg === s.fine ? r : moveRect(r, W, H, r.deg, s.fine);
 }
 
 function moveRect(r, W, H, fromDeg, toDeg) {
@@ -640,8 +796,8 @@ function syncFine() {
   const s = cur();
   $('fine').value = String(s.fine);
   $('fine-val').textContent = `${s.fine > 0 ? '+' : ''}${s.fine.toFixed(1)}°`;
-  $('fine').disabled = !s.base;
-  $('auto-straight').disabled = !s.base;
+  $('fine').disabled = !s.base || s.useCard;
+  $('auto-straight').disabled = !s.base || s.useCard;
 }
 
 function wmText() {
@@ -706,6 +862,7 @@ function cur() { return state.sides[state.active]; }
 function redraw() {
   const s = cur();
   const c = $('preview');
+  if (s.edit) { drawCorners(s, c); updateButtons(); syncCardTools(); return; }
   if (!s.base) { c.width = 1; c.height = 1; return; }
   if (c.width !== s.base.width || c.height !== s.base.height) {
     c.width = s.base.width;
@@ -713,6 +870,101 @@ function redraw() {
   }
   compose(s, c.getContext('2d'), c.width, c.height, state.drag && normRect(state.drag));
   updateButtons();
+  syncCardTools();
+}
+
+// ---------- corners ----------
+// The photo with the card outline and four handles. While a corner is moved,
+// a magnifier shows the photo around it, 3x larger, above the finger (below
+// it near the top edge), so the finger never hides the spot being placed.
+const LOUPE = { radius: 64, zoom: 3, gap: 110 };   // CSS pixels
+const pxPerCss = (c) => c.width / (c.getBoundingClientRect().width || c.width);
+const handleRadius = (c) => Math.max(4, 14 * pxPerCss(c));
+
+function drawCorners(s, c) {
+  if (c.width !== s.pix.w || c.height !== s.pix.h) { c.width = s.pix.w; c.height = s.pix.h; }
+  const ctx = c.getContext('2d');
+  ctx.drawImage(s.pixCanvas, 0, 0);
+  const q = s.edit;
+  const k = pxPerCss(c);
+  ctx.save();
+  ctx.beginPath();
+  q.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+  ctx.closePath();
+  ctx.lineWidth = Math.max(2, 3 * k);
+  ctx.strokeStyle = '#22c55e';
+  ctx.stroke();
+  const active = state.corner ? state.corner.i : (document.activeElement === c ? s.sel : null);
+  q.forEach((p, i) => {
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, handleRadius(c), 0, 2 * Math.PI);
+    ctx.fillStyle = i === active ? 'rgba(250,204,21,.55)' : 'rgba(34,197,94,.35)';
+    ctx.fill();
+    ctx.lineWidth = Math.max(2, 2 * k);
+    ctx.strokeStyle = i === active ? '#facc15' : '#fff';
+    ctx.stroke();
+  });
+  ctx.restore();
+  if (active !== null && active !== undefined) drawLoupe(s, c, ctx, q, active);
+}
+
+function drawLoupe(s, c, ctx, q, i) {
+  const k = pxPerCss(c);
+  const R = LOUPE.radius * k;
+  const p = q[i];
+  const cx = Math.min(c.width - R, Math.max(R, p.x));
+  let cy = p.y - LOUPE.gap * k;
+  if (cy - R < 0) cy = p.y + LOUPE.gap * k;
+  cy = Math.min(c.height - R, Math.max(R, cy));
+  const z = LOUPE.zoom;
+  const map = (a) => ({ x: cx + (a.x - p.x) * z, y: cy + (a.y - p.y) * z });
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, 2 * Math.PI); ctx.closePath();
+  ctx.fillStyle = '#0f172a'; ctx.fill();
+  ctx.clip();
+  ctx.drawImage(s.pixCanvas, p.x - R / z, p.y - R / z, (2 * R) / z, (2 * R) / z, cx - R, cy - R, 2 * R, 2 * R);
+  // The two card sides that meet here, thin, so the real edge stays visible.
+  ctx.strokeStyle = 'rgba(34,197,94,.9)'; ctx.lineWidth = Math.max(1, k * 1.5);
+  const a = map(q[(i + 3) % 4]); const b = map(p); const d = map(q[(i + 1) % 4]);
+  ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(d.x, d.y); ctx.stroke();
+  // Crosshair on the exact corner.
+  ctx.strokeStyle = '#facc15'; ctx.lineWidth = Math.max(1, k);
+  const t = 10 * k;
+  ctx.beginPath();
+  ctx.moveTo(b.x - t, b.y); ctx.lineTo(b.x - t / 3, b.y); ctx.moveTo(b.x + t / 3, b.y); ctx.lineTo(b.x + t, b.y);
+  ctx.moveTo(b.x, b.y - t); ctx.lineTo(b.x, b.y - t / 3); ctx.moveTo(b.x, b.y + t / 3); ctx.lineTo(b.x, b.y + t);
+  ctx.stroke();
+  ctx.restore();
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, 2 * Math.PI);
+  ctx.lineWidth = 3 * k; ctx.strokeStyle = '#facc15'; ctx.stroke();
+}
+
+function startCorners() {
+  const s = cur();
+  if (!s.pix) return;
+  const q = s.card ? s.card.quad : Card.defaultQuad(s.pix.w, s.pix.h);
+  s.edit = q.map((p) => ({ x: p.x, y: p.y }));
+  s.sel = null;
+  redraw();
+  $('preview').focus({ preventScroll: true });
+}
+
+function finishCorners() {
+  const s = cur();
+  if (!s.edit) return;
+  const q = s.edit;
+  s.edit = null;
+  state.corner = null;
+  rejudge(s, q);
+  redraw();
+  $('corners').focus({ preventScroll: true });
+}
+
+function announceCorner(s) {
+  const live = $('corner-live');
+  if (!s.edit || s.sel === null) { live.textContent = ''; return; }
+  const p = s.edit[s.sel];
+  live.textContent = t('cornerLive')(t('cornerNames')[s.sel], Math.round(p.x), Math.round(p.y));
 }
 
 function showTiming(ms) { $('timing').textContent = t('timing')(Math.round(ms)); }
@@ -752,14 +1004,39 @@ function normRect(d) {
 
 function wireCanvas() {
   const c = $('preview');
+  const pixPoint = (e, s) => { const p = pointerPos(e); return { x: p.x * s.pix.w, y: p.y * s.pix.h }; };
   c.addEventListener('pointerdown', (e) => {
-    if (!cur().base) return;
+    const s = cur();
+    if (s.edit) {
+      const p = pixPoint(e, s);
+      let best = -1;
+      let bestD = handleRadius(c) * 2.2;
+      s.edit.forEach((q, i) => { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bestD) { bestD = d; best = i; } });
+      if (best < 0) return;
+      e.preventDefault();
+      c.setPointerCapture(e.pointerId);
+      // Keep the offset between finger and corner, so the corner does not jump.
+      state.corner = { i: best, id: e.pointerId, dx: s.edit[best].x - p.x, dy: s.edit[best].y - p.y };
+      s.sel = best;
+      redraw();
+      return;
+    }
+    if (!s.base) return;
     e.preventDefault();
     c.setPointerCapture(e.pointerId);
     const p = pointerPos(e);
     state.drag = { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
   });
   c.addEventListener('pointermove', (e) => {
+    const s = cur();
+    if (s.edit) {
+      const g = state.corner;
+      if (!g || g.id !== e.pointerId) return;
+      const p = pixPoint(e, s);
+      s.edit[g.i] = { x: Math.min(s.pix.w, Math.max(0, p.x + g.dx)), y: Math.min(s.pix.h, Math.max(0, p.y + g.dy)) };
+      redraw();
+      return;
+    }
     if (!state.drag) return;
     const p = pointerPos(e);
     state.drag.x1 = p.x;
@@ -767,6 +1044,7 @@ function wireCanvas() {
     redraw();
   });
   const end = () => {
+    if (state.corner) { state.corner = null; announceCorner(cur()); redraw(); return; }
     if (!state.drag) return;
     const r = normRect(state.drag);
     state.drag = null;
@@ -775,6 +1053,30 @@ function wireCanvas() {
   };
   c.addEventListener('pointerup', end);
   c.addEventListener('pointercancel', end);
+  // Keyboard while adjusting corners: 1-4 pick a corner (Tab keeps its normal
+  // job), N the next one, arrows move it by one screen pixel, Shift+arrows by
+  // ten, Enter is "Done", Escape lets go of the corner.
+  c.addEventListener('keydown', (e) => {
+    const s = cur();
+    if (!s.edit || e.altKey || e.ctrlKey || e.metaKey) return;
+    const moves = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    if (/^[1-4]$/.test(e.key)) s.sel = Number(e.key) - 1;
+    else if (e.key === 'n' || e.key === 'N') s.sel = s.sel === null ? 0 : (s.sel + 1) % 4;
+    else if (e.key === 'Escape') s.sel = null;
+    else if (e.key === 'Enter') { e.preventDefault(); finishCorners(); return; }
+    else if (moves[e.key]) {
+      if (s.sel === null) s.sel = 0;
+      const step = (e.shiftKey ? 10 : 1) * pxPerCss(c);
+      const [dx, dy] = moves[e.key];
+      const p = s.edit[s.sel];
+      s.edit[s.sel] = { x: Math.min(s.pix.w, Math.max(0, p.x + dx * step)), y: Math.min(s.pix.h, Math.max(0, p.y + dy * step)) };
+    } else return;
+    e.preventDefault();
+    announceCorner(s);
+    redraw();
+  });
+  c.addEventListener('focus', () => { const s = cur(); if (s.edit && s.sel === null) s.sel = 0; announceCorner(s); if (s.edit) redraw(); });
+  c.addEventListener('blur', () => { if (cur().edit) redraw(); });
 }
 
 // ---------- watermark controls ----------
@@ -939,9 +1241,38 @@ function init() {
   $('rotate').addEventListener('click', () => {
     const s = cur();
     if (!s.bitmap) return;
-    s.rotation = (s.rotation + 90) % 360;
+    if (s.useCard) {
+      // The card is always landscape: turn it over, and the drawn boxes with it.
+      const before = { quad: s.card.quad, flipped: s.card.flipped };
+      s.card.flipped = !s.card.flipped;
+      s.rects = Card.carry(s.rects.filter((r) => !r.field), before, s.card);
+    } else {
+      s.rotation = (s.rotation + 90) % 360;
+      s.rects = [];
+    }
+    buildBase(s);
+    autoBoxes(s);
+    redraw();
+  });
+  $('corners').addEventListener('click', startCorners);
+  $('corners-done').addEventListener('click', finishCorners);
+  $('whole').addEventListener('click', () => {
+    const s = cur();
+    if (!s.card) return;
+    // The whole photo and the card are different pictures: boxes drawn on one
+    // do not fit the other, so ask before dropping them.
+    if (s.rects.some((r) => !r.field) && !window.confirm(t('dropDrawn'))) return;
+    s.useCard = !s.useCard;
     s.rects = [];
     buildBase(s);
+    autoBoxes(s);
+    syncFine();
+    redraw();
+  });
+  $('model').addEventListener('change', (e) => {
+    const s = cur();
+    s.choice = e.target.value;
+    if (s.card && s.useCard) rejudge(s, s.card.quad);
     redraw();
   });
   $('fine').addEventListener('input', (e) => { if (cur().bitmap) setFine(cur(), Number(e.target.value)); });
