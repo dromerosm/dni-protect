@@ -258,6 +258,7 @@ function render() {
     ctx.fill();
     ctx.lineWidth = lw; ctx.strokeStyle = state.drag && state.drag.i === i ? '#facc15' : '#22c55e'; ctx.stroke();
   });
+  if (state.drag) drawLoupe(ctx, q, state.drag.i);
 
   // Rectified view with the layout and a 5 % grid, to check the template.
   V.toCanvas(flatten(state.rgba, q), flat);
@@ -285,6 +286,46 @@ function handleRadius() {
   const out = $('out');
   const shown = out.getBoundingClientRect().width || out.width;
   return Math.max(4, (14 * out.width) / shown);
+}
+
+// Magnifier shown while a corner is dragged: the raw photo around the corner,
+// 3x larger, in a circle placed above the finger (below it near the top
+// edge), so the finger never hides the spot being placed.
+const LOUPE = { radius: 64, zoom: 3, gap: 110 };   // CSS pixels
+function drawLoupe(ctx, q, i) {
+  const out = $('out');
+  const k = out.width / (out.getBoundingClientRect().width || out.width);  // photo px per CSS px
+  const R = LOUPE.radius * k;
+  const c = q[i];
+  let cx = Math.min(out.width - R, Math.max(R, c.x));
+  let cy = c.y - LOUPE.gap * k;
+  if (cy - R < 0) cy = c.y + LOUPE.gap * k;
+  cy = Math.min(out.height - R, Math.max(R, cy));
+  const z = LOUPE.zoom;
+  // Photo point -> loupe point.
+  const map = (p) => ({ x: cx + (p.x - c.x) * z, y: cy + (p.y - c.y) * z });
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.closePath();
+  ctx.fillStyle = '#0f172a'; ctx.fill();
+  ctx.clip();
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(state.img, c.x - R / z, c.y - R / z, (2 * R) / z, (2 * R) / z, cx - R, cy - R, 2 * R, 2 * R);
+  // The two card sides that meet at this corner, thin, so the edge stays visible.
+  ctx.strokeStyle = 'rgba(34,197,94,.9)'; ctx.lineWidth = Math.max(1, k * 1.5);
+  ctx.beginPath();
+  const a = map(q[(i + 3) % 4]); const b = map(c); const d = map(q[(i + 1) % 4]);
+  ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(d.x, d.y); ctx.stroke();
+  // Crosshair on the exact corner.
+  ctx.strokeStyle = '#facc15'; ctx.lineWidth = Math.max(1, k);
+  const t = 10 * k;
+  ctx.beginPath();
+  ctx.moveTo(b.x - t, b.y); ctx.lineTo(b.x - t / 3, b.y); ctx.moveTo(b.x + t / 3, b.y); ctx.lineTo(b.x + t, b.y);
+  ctx.moveTo(b.x, b.y - t); ctx.lineTo(b.x, b.y - t / 3); ctx.moveTo(b.x, b.y + t / 3); ctx.lineTo(b.x, b.y + t);
+  ctx.stroke();
+  ctx.restore();
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7);
+  ctx.lineWidth = 3 * k; ctx.strokeStyle = '#facc15'; ctx.stroke();
+  state.loupe = { cx, cy, R };
 }
 
 // Pointer position in photo pixels.
@@ -359,6 +400,7 @@ function bindDrag() {
   const end = (e) => {
     if (!state.drag || state.drag.id !== e.pointerId) return;
     state.drag = null;
+    state.loupe = null;
     zone.style.cursor = 'grab';
     renderSoon();
   };

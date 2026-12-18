@@ -57,6 +57,11 @@ unlike the real page.
    top-left corner. When no card is found, a card-shaped outline appears in
    the middle of the photo, ready to drag. "Esquinas a mano" brings that
    outline back at any time, and "Detectar otra vez" runs detection again.
+   While a corner is dragged, a magnifier shows the photo around it, 3×
+   larger, with the two sides that meet there and a crosshair on the exact
+   point. It sits above the finger, or below it near the top edge, so the
+   finger never hides the spot. It shows the raw photo, without the black
+   boxes, so the card's edge stays visible.
 7. **Template.** Field boxes (`LAYOUT` in `proto.js`) are fractions of the
    card, measured on the Policía's DNI 3.0 specimen after rectifying it. They
    are projected back onto the photo with a small margin.
@@ -118,6 +123,9 @@ prototype now does the second part.
   by the expected amount, without scrolling the page.
 - A click away from the handles changes nothing. A corner dragged past the
   photo's edge stops at the edge.
+- The magnifier, captured mid-drag: above the bottom-left corner with the
+  mouse held, below the top-right corner with a finger held (no room above),
+  and gone after release.
 - A photo with no card gets the default outline and the note "no card found:
   drag the four corners onto the card".
 
@@ -141,6 +149,5 @@ again, so the stricter profiles cover it.
 
 - Tests on real phone photos (only the specimen and synthetic scenes so far).
 - Older DNI models (2.0), and 4.0 if its layout differs.
-- A magnifier under the finger, for precise corners on a phone.
 - Keyboard control of the corners.
 - The move into the real page.
