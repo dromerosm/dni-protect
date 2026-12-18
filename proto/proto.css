@@ -11,4 +11,5 @@ figure{margin:0}
 canvas{width:100%;height:auto;background:#0f172a;border:1px solid var(--line);border-radius:8px}
 figcaption{color:var(--muted);font-size:.85rem;margin-top:.3rem}
 @media (max-width:800px){.views{grid-template-columns:1fr}}
+#out-zone{touch-action:none;user-select:none;-webkit-user-select:none}
 .warn{color:#fbbf24;border-left:3px solid #fbbf24;padding:.4rem .8rem;background:rgba(251,191,36,.08)}

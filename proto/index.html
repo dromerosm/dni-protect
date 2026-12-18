@@ -18,13 +18,16 @@
     <label>Perfil <select id="profile"><option value="other">Alquiler, trabajo u otra empresa</option><option value="hotel">Hotel</option><option value="rental">Alquiler de coche</option><option value="bank">Banco o entidad regulada</option></select></label>
     <label class="file">Foto <input type="file" id="file" accept="image/*"></label>
     <button type="button" id="flip">Girar 180°</button>
+    <button type="button" id="manual">Esquinas a mano</button>
+    <button type="button" id="redetect">Detectar otra vez</button>
     <label><input type="checkbox" id="showKeep" checked> Ver campos que se dejan</label>
   </div>
-  <p id="metrics" class="mono"></p>
   <div class="views">
-    <figure><canvas id="out"></canvas><figcaption>Foto con la tarjeta detectada (verde) y los tachones propuestos</figcaption></figure>
+    <figure id="out-zone"><canvas id="out"></canvas><figcaption>Foto con la tarjeta detectada (verde) y los tachones propuestos. Arrastra las esquinas si el contorno no encaja; la rellena es la superior izquierda de la tarjeta.</figcaption></figure>
     <figure><canvas id="flat"></canvas><figcaption>Tarjeta rectificada con la plantilla (rejilla cada 5 %)</figcaption></figure>
   </div>
+  <!-- Below the images, so a growing readout never moves the photo under the pointer. -->
+  <p id="metrics" class="mono"></p>
 </main>
 <script>{{SCRIPT}}</script>
 </body>

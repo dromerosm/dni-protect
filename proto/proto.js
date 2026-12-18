@@ -64,7 +64,7 @@ const DETECT_SIDE = 1000; // detection runs on a copy with this longest side
 const V = Vision;
 
 const $ = (id) => document.getElementById(id);
-const state = { img: null, rgba: null, quad: null, flipped: false, info: '' };
+const state = { img: null, rgba: null, quad: null, flipped: false, info: '', manual: false, drag: null };
 
 // ---------- geometry ----------
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -242,15 +242,22 @@ function render() {
   flat.width = FLAT_W; flat.height = FLAT_H;
   const fctx = flat.getContext('2d');
   fctx.clearRect(0, 0, FLAT_W, FLAT_H);
-  if (!state.quad) { $('metrics').textContent = `${state.info}\nNo card found.`; return; }
+  if (!state.quad) { $('metrics').textContent = state.info; return; }
 
   const q = cardQuad();
   const toImg = homography(q, FLAT_W, FLAT_H, true);
   for (const key of prof.cover) drawPoly(ctx, projectRect(toImg, layout[key]), '#000', null, 0);
   if ($('showKeep').checked) for (const key of prof.keep) drawPoly(ctx, projectRect(toImg, layout[key]), null, 'rgba(56,189,248,.9)', lw);
   drawPoly(ctx, q, null, '#22c55e', lw * 1.5);
-  ctx.fillStyle = '#22c55e';
-  ctx.beginPath(); ctx.arc(q[0].x, q[0].y, lw * 4, 0, 7); ctx.fill();
+  // Corner handles: the card's top-left one is filled, so the user can see
+  // which way up the template sits.
+  const r = handleRadius();
+  q.forEach((p, i) => {
+    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 7);
+    ctx.fillStyle = i === 0 ? '#22c55e' : 'rgba(255,255,255,.35)';
+    ctx.fill();
+    ctx.lineWidth = lw; ctx.strokeStyle = state.drag && state.drag.i === i ? '#facc15' : '#22c55e'; ctx.stroke();
+  });
 
   // Rectified view with the layout and a 5 % grid, to check the template.
   V.toCanvas(flatten(state.rgba, q), flat);
@@ -269,7 +276,102 @@ function render() {
     fctx.font = '12px ui-monospace, monospace';
     fctx.fillText(key, r[0] * FLAT_W + 3, r[1] * FLAT_H + 13);
   }
-  $('metrics').textContent = state.info;
+  $('metrics').textContent = state.manual ? `${state.info}\n${$('metrics').dataset.note}` : state.info;
+}
+
+// ---------- manual corners ----------
+// Handle size: about 14 CSS pixels, whatever the photo's resolution.
+function handleRadius() {
+  const out = $('out');
+  const shown = out.getBoundingClientRect().width || out.width;
+  return Math.max(4, (14 * out.width) / shown);
+}
+
+// Pointer position in photo pixels.
+function photoPoint(e) {
+  const out = $('out');
+  const b = out.getBoundingClientRect();
+  return {
+    x: Math.min(out.width, Math.max(0, ((e.clientX - b.left) * out.width) / b.width)),
+    y: Math.min(out.height, Math.max(0, ((e.clientY - b.top) * out.height) / b.height)),
+  };
+}
+
+// The displayed corner i is state.quad[i], or its opposite when flipped.
+const quadIndex = (i) => (state.flipped ? (i + 2) % 4 : i);
+
+// A card-shaped quad in the middle of the photo, to drag into place.
+function defaultQuad() {
+  const { w, h } = state.rgba;
+  let cw = w * 0.7; let ch = cw / CARD_RATIO;
+  if (ch > h * 0.7) { ch = h * 0.7; cw = ch * CARD_RATIO; }
+  const x0 = (w - cw) / 2; const y0 = (h - ch) / 2;
+  return [{ x: x0, y: y0 }, { x: x0 + cw, y: y0 }, { x: x0 + cw, y: y0 + ch }, { x: x0, y: y0 + ch }];
+}
+
+function setManual(note) {
+  state.manual = true;
+  $('metrics').dataset.note = note;
+}
+
+let frame = 0;
+function renderSoon() {
+  if (frame) return;
+  frame = requestAnimationFrame(() => { frame = 0; render(); });
+}
+
+function bindDrag() {
+  const out = $('out');
+  // Listen on the figure around the canvas, not the canvas: its rounded
+  // corners would swallow a press right on the photo's corner, and a handle
+  // on the edge sticks out past the canvas.
+  const zone = out.parentElement;
+  zone.addEventListener('pointerdown', (e) => {
+    if (!state.quad) return;
+    const p = photoPoint(e);
+    const q = cardQuad();
+    let best = -1; let bestD = handleRadius() * 2.2;
+    q.forEach((c, i) => { const d = dist(c, p); if (d < bestD) { bestD = d; best = i; } });
+    if (best < 0) return;
+    e.preventDefault();
+    zone.setPointerCapture(e.pointerId);
+    // Keep the offset between the finger and the corner, so the corner
+    // does not jump under the pointer.
+    state.drag = { i: best, id: e.pointerId, dx: q[best].x - p.x, dy: q[best].y - p.y };
+    renderSoon();
+  });
+  zone.addEventListener('pointermove', (e) => {
+    const d = state.drag;
+    if (!d || d.id !== e.pointerId) {
+      if (state.quad && !d) {
+        const p = photoPoint(e);
+        zone.style.cursor = cardQuad().some((c) => dist(c, p) < handleRadius() * 2.2) ? 'grab' : 'default';
+      }
+      return;
+    }
+    const p = photoPoint(e);
+    state.quad = state.quad.slice();
+    state.quad[quadIndex(d.i)] = { x: Math.min(out.width, Math.max(0, p.x + d.dx)), y: Math.min(out.height, Math.max(0, p.y + d.dy)) };
+    setManual('corners adjusted by hand');
+    zone.style.cursor = 'grabbing';
+    renderSoon();
+  });
+  const end = (e) => {
+    if (!state.drag || state.drag.id !== e.pointerId) return;
+    state.drag = null;
+    zone.style.cursor = 'grab';
+    renderSoon();
+  };
+  zone.addEventListener('pointerup', end);
+  zone.addEventListener('pointercancel', end);
+  $('manual').addEventListener('click', () => {
+    if (!state.rgba) return;
+    state.quad = defaultQuad();
+    state.flipped = false;
+    setManual('manual corners: drag them onto the card');
+    render();
+  });
+  $('redetect').addEventListener('click', () => state.img && analyse(state.img));
 }
 
 // ---------- flow ----------
@@ -279,6 +381,8 @@ async function analyse(img) {
   state.cards = cards.map((c) => ({ quad: c.quad.map((p) => [Math.round(p.x), Math.round(p.y)]), ratio: +c.ratio.toFixed(3), fill: +c.fill.toFixed(2), support: +c.support.toFixed(2), score: +c.score.toFixed(3) }));
   state.quad = cards.length ? cards[0].quad : null;
   state.flipped = false;
+  state.manual = false;
+  delete $('metrics').dataset.note;
   let orient = '';
   if (state.quad) {
     const s = orientationScore(flatten(state.rgba, state.quad), $('side').value);
@@ -291,6 +395,11 @@ async function analyse(img) {
     c ? `best: ratio ${c.ratio.toFixed(3)} (card ${CARD_RATIO.toFixed(3)}), fill ${c.fill.toFixed(2)}, edge support ${c.support.toFixed(2)}` : '',
     orient,
   ].filter(Boolean).join('\n');
+  if (!state.quad) {
+    // Nothing found: start from a card-shaped outline the user can drag.
+    state.quad = defaultQuad();
+    setManual('no card found: drag the four corners onto the card');
+  }
   render();
   return { cards, ms };
 }
@@ -442,6 +551,7 @@ function init() {
   $('side').addEventListener('change', () => state.img && analyse(state.img));
   $('profile').addEventListener('change', render);
   $('showKeep').addEventListener('change', render);
+  bindDrag();
   $('flip').addEventListener('click', () => { state.flipped = !state.flipped; render(); });
   // Pick another detected card (a photo with both sides, like the specimen).
   const useCard = (i) => { state.quad = state.cards[i].quad.map(([x, y]) => ({ x, y })); render(); };
