@@ -16,6 +16,26 @@ const builtPage = await readFile(new URL('../dist/index.html', import.meta.url))
 const headersFile = await readFile(new URL('../dist/_headers', import.meta.url), 'utf8');
 const expectedCsp = headersFile.match(/^\/\*\n(?:.*\n)*?\s+Content-Security-Policy: (.+)$/m)[1].trim();
 
+// True if a robots.txt group for every crawler (*) or for Googlebot disallows "/".
+export function blocksSearch(text) {
+  let agents = [];
+  let inRules = false;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.replace(/#.*/, '').trim();
+    const m = line.match(/^([A-Za-z-]+)\s*:\s*(.*)$/);
+    if (!m) continue;
+    const [key, value] = [m[1].toLowerCase(), m[2].trim()];
+    if (key === 'user-agent') {
+      if (inRules) { agents = []; inRules = false; }
+      agents.push(value.toLowerCase());
+    } else {
+      inRules = true;
+      if (key === 'disallow' && value === '/' && agents.some((a) => a === '*' || a === 'googlebot')) return true;
+    }
+  }
+  return false;
+}
+
 const get = (path) => fetch(base + path, { headers: { 'user-agent': ua }, redirect: 'manual' });
 
 const page = await get('/');
@@ -45,10 +65,16 @@ const builtImg = await readFile(new URL('../dist/og-image.png', import.meta.url)
 const img = await get('/og-image.png');
 const liveImg = Buffer.from(await img.arrayBuffer());
 check(img.status === 200 && img.headers.get('content-type') === 'image/png' && liveImg.equals(builtImg), 'og-image.png is served and matches this build');
-for (const f of ['robots.txt', 'sitemap.xml']) {
-  const r = await get('/' + f);
-  check(r.status === 200 && (await r.text()) === (await readFile(new URL('../dist/' + f, import.meta.url), 'utf8')), `${f} matches this build`);
-}
+const sitemap = await get('/sitemap.xml');
+check(sitemap.status === 200 && (await sitemap.text()) === (await readFile(new URL('../dist/sitemap.xml', import.meta.url), 'utf8')), 'sitemap.xml matches this build');
+// Cloudflare's managed robots.txt (zone-wide content signals and AI crawler
+// blocks) is put in front of ours. Ours must still be the end of the file, and
+// the managed part must leave search engines allowed.
+const robots = await get('/robots.txt');
+const robotsText = await robots.text();
+const ownRobots = await readFile(new URL('../dist/robots.txt', import.meta.url), 'utf8');
+check(robots.status === 200 && robotsText.trimEnd().endsWith(ownRobots.trimEnd()), 'robots.txt ends with the rules from this build');
+check(!blocksSearch(robotsText), 'robots.txt does not block the whole site for all crawlers or Googlebot');
 const missing = await get('/does-not-exist');
 check(missing.status === 404, `unknown path returns 404 (got ${missing.status})`);
 
