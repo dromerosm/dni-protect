@@ -73,6 +73,15 @@ async function load(page, side, deg) {
   await expect(page.locator(`#hint-${side}`)).toHaveText(`card-${side}.jpg`);
 }
 
+// Puts the active side on the whole photo (rotation straightening), whether
+// or not the test card was taken as a card: that depends on the browser's
+// fonts and JPEG decoder, so the starting state varies.
+async function wholePhoto(page) {
+  const whole = page.locator('#whole');
+  if (await whole.isVisible() && (await whole.textContent()) === 'Usar la foto entera') await whole.click();
+  await expect(page.locator('#fine')).toBeVisible();
+}
+
 async function drawBox(page, x0, y0, x1, y1) {
   await page.locator('#preview').scrollIntoViewIfNeeded();
   const box = await page.locator('#preview').boundingBox();
@@ -116,13 +125,12 @@ test('the browser blocks any attempt to send data', async ({ page }) => {
 test('straightens, redacts and exports files with the right names', async ({ page }) => {
   const requests = trackRequests(page);
   await page.goto('/');
-  // The test card is found as a card; this test straightens the whole photo.
+  // This test straightens the whole photo.
   await load(page, 'front', 4);
-  await page.locator('#whole').click();
+  await wholePhoto(page);
   await expect(page.locator('#fine-val')).toHaveText('-4.0°');
-  await expect(page.locator('#fine')).toBeVisible();
   await load(page, 'back', -2.5);
-  await page.locator('#whole').click();
+  await wholePhoto(page);
   await expect(page.locator('#fine-val')).toHaveText('+2.5°');
 
   await page.locator('#tab-front').click();
@@ -157,9 +165,7 @@ test('straightens, redacts and exports files with the right names', async ({ pag
 test('a box keeps covering its area at every angle', async ({ page }) => {
   await page.goto('/');
   await load(page, 'front', 0);   // the editor appears once a photo is loaded
-  // The test card is found as a card; this test is about the whole photo.
-  await page.locator('#whole').click();
-  await expect(page.locator('#card-status')).toContainText('Usas la foto entera');
+  await wholePhoto(page);
   await page.locator('#gray').uncheck();
   for (const id of ['#wm-purpose', '#wm-recipient', '#wm-date']) await page.locator(id).fill('');
   const visible = await redPixels(page);
@@ -350,4 +356,38 @@ test('without a card, the corners can be marked by hand', async ({ page }) => {
   await page.locator('#corners-done').click();
   await expect(page.locator('#card-status')).toContainText('No estoy seguro del modelo');
   await expect(page.locator('#whole')).toBeVisible();
+});
+
+test('boxes drawn by hand stay on their spot when the card is redone', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#file-front').setInputFiles({ name: 'dni.jpg', mimeType: 'image/jpeg', buffer: await syntheticDni(page, 6) });
+  await expect(page.locator('#card-status')).toContainText('DNI 3.0');
+  await page.locator('#gray').uncheck();
+  for (const id of ['#wm-purpose', '#wm-recipient', '#wm-date']) await page.locator(id).fill('');
+  // Custom profile: nothing is covered until the user draws a box on the CAN.
+  expect(await redPixels(page)).toBeGreaterThan(1000);
+  await drawBox(page, 0.79, 0.81, 0.99, 0.95);
+  expect(await redPixels(page)).toBe(0);
+  // New corners (moved a little), "Done": the box moves with the card.
+  await page.locator('#corners').click();
+  await page.keyboard.press('3');
+  for (let i = 0; i < 3; i += 1) await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#corners-done')).toBeHidden();
+  await page.locator('#gray').uncheck();
+  expect(await redPixels(page), 'after new corners').toBe(0);
+  // Another model, then turned over twice: still covered at every step.
+  await page.locator('#model').selectOption('dni4');
+  await page.locator('#gray').uncheck();
+  expect(await redPixels(page), 'after model change').toBe(0);
+  await page.locator('#rotate').click();
+  expect(await redPixels(page), 'turned 180°').toBe(0);
+  await page.locator('#rotate').click();
+  expect(await redPixels(page), 'turned back').toBe(0);
+  // Switching to the whole photo would drop the drawn box: the page asks, and
+  // nothing changes when the user says no.
+  page.once('dialog', (d) => d.dismiss());
+  await page.locator('#whole').click();
+  await expect(page.locator('#whole')).toHaveText('Usar la foto entera');
+  expect(await redPixels(page), 'after declining').toBe(0);
 });

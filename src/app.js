@@ -90,6 +90,7 @@ const I18N = {
     markCorners: 'Marcar esquinas',
     cornersDone: 'Listo',
     useWhole: 'Usar la foto entera',
+    dropDrawn: 'Se quitarán los rectángulos que has dibujado, porque no encajan en la otra imagen. ¿Seguir?',
     useCard: 'Usar solo la tarjeta',
     rotate180: 'Girar 180°',
     modelLabel: 'Modelo',
@@ -210,6 +211,7 @@ const I18N = {
     markCorners: 'Mark corners',
     cornersDone: 'Done',
     useWhole: 'Use the whole photo',
+    dropDrawn: 'The boxes you drew will be removed, because they do not fit the other picture. Continue?',
     useCard: 'Use only the card',
     rotate180: 'Rotate 180°',
     modelLabel: 'Model',
@@ -601,11 +603,15 @@ function autoBoxes(s) {
   for (const b of Card.boxes(s.card, state.profile)) s.rects.push({ x: b.x, y: b.y, w: b.w, h: b.h, deg: 0, field: b.field });
 }
 
-// Starts the card again from new corners or a new model choice.
+// Starts the card again from new corners or a new model choice. Boxes the
+// user drew are moved onto the new card, so they keep covering the same spot
+// of the photo.
 function rejudge(s, quad) {
+  const before = s.useCard && s.card ? { quad: s.card.quad, flipped: s.card.flipped } : null;
+  const drawn = s.rects.filter((r) => !r.field);
   s.card = Card.judge(s.pix, Card.orderQuad(quad), s.key, s.choice);
   s.useCard = true;
-  s.rects = [];
+  s.rects = before ? Card.carry(drawn, before, s.card) : [];
   buildBase(s);
   autoBoxes(s);
 }
@@ -1235,9 +1241,15 @@ function init() {
   $('rotate').addEventListener('click', () => {
     const s = cur();
     if (!s.bitmap) return;
-    if (s.useCard) s.card.flipped = !s.card.flipped;   // the card is always landscape: turn it over
-    else s.rotation = (s.rotation + 90) % 360;
-    s.rects = [];
+    if (s.useCard) {
+      // The card is always landscape: turn it over, and the drawn boxes with it.
+      const before = { quad: s.card.quad, flipped: s.card.flipped };
+      s.card.flipped = !s.card.flipped;
+      s.rects = Card.carry(s.rects.filter((r) => !r.field), before, s.card);
+    } else {
+      s.rotation = (s.rotation + 90) % 360;
+      s.rects = [];
+    }
     buildBase(s);
     autoBoxes(s);
     redraw();
@@ -1247,6 +1259,9 @@ function init() {
   $('whole').addEventListener('click', () => {
     const s = cur();
     if (!s.card) return;
+    // The whole photo and the card are different pictures: boxes drawn on one
+    // do not fit the other, so ask before dropping them.
+    if (s.rects.some((r) => !r.field) && !window.confirm(t('dropDrawn'))) return;
     s.useCard = !s.useCard;
     s.rects = [];
     buildBase(s);
