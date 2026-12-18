@@ -7,4 +7,3 @@ playwright-report/
 
 # Auto-redact prototype build
 proto/dist/
-proto/vendor/*.js

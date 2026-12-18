@@ -37,6 +37,13 @@ for (const id of ['out', 'flat']) {
   writeFileSync(`${outDir}/${id}.png`, Buffer.from(data.split(',')[1], 'base64'));
 }
 const result = { orient: opt('quad') ? await page.evaluate((side) => window.__proto.orientCheck(side), opt('side', 'front')) : null, cards: await page.evaluate(() => window.__proto.state.cards), rejected: await page.evaluate(() => window.__proto.state.rejected), loadMs, status: await page.textContent('#status'), metrics: await page.textContent('#metrics'), errors, requests };
+if (opt('shot')) {
+  for (const i of opt('shot').split(',').map(Number)) {
+    const r = await page.evaluate((i) => window.__proto.synthShot(i, 7), i);
+    writeFileSync(`${outDir}/shot-${i}.jpg`, Buffer.from(r.url.split(',')[1], 'base64'));
+    console.error(i, JSON.stringify({ cards: r.cards, rejected: r.rejected.slice(0, 4) }));
+  }
+}
 const n = Number(opt('synth', 0));
 if (n) result.synth = await page.evaluate((n) => { try { return window.__proto.synthTest(n, 7); } catch (e) { const cv = window.cv; return { error: typeof e === 'number' && cv.exceptionFromPtr ? cv.exceptionFromPtr(e).msg : String(e && (e.stack || e.message || e.name) || e) }; } }, n);
 console.log(JSON.stringify(result, null, 2));

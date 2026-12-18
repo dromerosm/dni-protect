@@ -2,7 +2,7 @@
 'use strict';
 
 // Auto-redact prototype for the Spanish DNI 3.0 (2015). It finds the card in
-// the photo with OpenCV, maps a fixed field layout onto it through the
+// the photo with plain-JS image code (vision.js), maps a fixed field layout onto it through the
 // perspective transform, and proposes black boxes for the selected recipient
 // profile. Nothing leaves the browser: the page CSP blocks every connection.
 
@@ -61,27 +61,10 @@ const PROFILES = {
 
 const MARGIN = 0.012;   // extra cover around each field, as a card fraction
 const DETECT_SIDE = 1000; // detection runs on a copy with this longest side
+const V = Vision;
 
 const $ = (id) => document.getElementById(id);
-let cv = null;
-const state = { img: null, quad: null, flipped: false, lastMs: 0, info: '' };
-
-// ---------- OpenCV ----------
-async function loadCv() {
-  // opencv.js sets a global `cv`: a module that calls onRuntimeInitialized, or
-  // a promise of the module, depending on the build.
-  // This build's module has a then() that hands back the module itself, so
-  // `await cv` resolves into itself forever and freezes the page. Wait for the
-  // runtime instead, and drop then() before handing the module out.
-  const g = window.cv;
-  if (!g) throw new Error('OpenCV did not load (check the CSP report in the console)');
-  const ready = (m) => { delete m.then; return m; };
-  if (g.calledRun && g.Mat) return ready(g);
-  return await new Promise((resolve) => {
-    const old = g.onRuntimeInitialized;
-    g.onRuntimeInitialized = () => { if (old) old(); resolve(ready(g)); };
-  });
-}
+const state = { img: null, rgba: null, quad: null, flipped: false, info: '' };
 
 // ---------- geometry ----------
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -90,7 +73,6 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 function orderQuad(pts) {
   const c = { x: pts.reduce((s, p) => s + p.x, 0) / 4, y: pts.reduce((s, p) => s + p.y, 0) / 4 };
   const sorted = [...pts].sort((a, b) => Math.atan2(a.y - c.y, a.x - c.x) - Math.atan2(b.y - c.y, b.x - c.x));
-  // atan2 order from -pi: starts near the top-left going clockwise in screen coords.
   let start = 0;
   let best = Infinity;
   sorted.forEach((p, i) => { const v = p.x + p.y; if (v < best) { best = v; start = i; } });
@@ -100,12 +82,6 @@ function orderQuad(pts) {
   return q;
 }
 
-function quadArea(q) {
-  let a = 0;
-  for (let i = 0; i < 4; i += 1) { const p = q[i]; const n = q[(i + 1) % 4]; a += p.x * n.y - n.x * p.y; }
-  return Math.abs(a) / 2;
-}
-
 function quadRatio(q) {
   const w = (dist(q[0], q[1]) + dist(q[3], q[2])) / 2;
   const h = (dist(q[0], q[3]) + dist(q[1], q[2])) / 2;
@@ -113,92 +89,86 @@ function quadRatio(q) {
 }
 
 // ---------- detection ----------
-// Returns candidate card quads (image coordinates), best first. Several edge
-// maps are tried, because one threshold does not fit every background.
-function detectCards(srcRGBA) {
+// Returns candidate card quads (image coordinates), best first. Several
+// binary maps are tried, because one threshold does not fit every background:
+// two Canny edge maps (closed, so small gaps join) and an Otsu threshold. In
+// each map both the 1-regions and the 0-regions are candidates: a card is
+// either an edge ring or the area that ring encloses.
+function detectCards(rgba) {
   const t0 = performance.now();
-  const scale = Math.min(1, DETECT_SIDE / Math.max(srcRGBA.cols, srcRGBA.rows));
-  const small = new cv.Mat();
-  cv.resize(srcRGBA, small, new cv.Size(0, 0), scale, scale, cv.INTER_AREA);
-  const gray = new cv.Mat();
-  cv.cvtColor(small, gray, cv.COLOR_RGBA2GRAY);
-  const blur = new cv.Mat();
-  cv.GaussianBlur(gray, blur, new cv.Size(5, 5), 0);
-  const imgArea = small.cols * small.rows;
+  const { gray: small, scale } = V.grayScaled(rgba, DETECT_SIDE);
+  const blur = V.blur(small, V.G5);
+  const W0 = small.w; const H0 = small.h;
+  const imgArea = W0 * H0;
+  // Low-threshold edges with their gradient direction: the evidence each side
+  // must sit on.
+  const fine = V.canny(blur, 20, 60);
+  const support = V.orientedEdges(fine);
+  const maps = [V.close(fine, 2), V.close(V.canny(blur, 30, 90), 2), V.close(V.canny(blur, 60, 180), 2), V.otsu(blur)];
   const found = [];
   const rejected = [];
-
-  const edgeMaps = [];
-  for (const [lo, hi] of [[30, 90], [60, 180]]) {
-    const e = new cv.Mat();
-    cv.Canny(blur, e, lo, hi);
-    edgeMaps.push(e);
-  }
-  // A threshold map catches a light card on a dark table (and the reverse)
-  // when edges are broken by glare.
-  const th = new cv.Mat();
-  cv.threshold(blur, th, 0, 255, cv.THRESH_BINARY + cv.THRESH_OTSU);
-  edgeMaps.push(th);
-
-  const kernel = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(5, 5));
-  for (const e of edgeMaps) {
-    const closed = new cv.Mat();
-    if (e === th) e.copyTo(closed); else cv.morphologyEx(e, closed, cv.MORPH_CLOSE, kernel);
-    for (const inv of e === th ? [false, true] : [false]) {
-      const m = new cv.Mat();
-      if (inv) cv.bitwise_not(closed, m); else closed.copyTo(m);
-      const contours = new cv.MatVector();
-      const hier = new cv.Mat();
-      cv.findContours(m, contours, hier, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE);
-      for (let i = 0; i < contours.size(); i += 1) {
-        const c = contours.get(i);
-        const area = cv.contourArea(c);
-        if (area < imgArea * 0.05 || area > imgArea * 0.98) { c.delete(); continue; }
-        const hull = new cv.Mat();
-        cv.convexHull(c, hull);
-        const peri = cv.arcLength(hull, true);
-        let pts = null;
-        for (const eps of [0.02, 0.03, 0.045]) {
-          const ap = new cv.Mat();
-          cv.approxPolyDP(hull, ap, eps * peri, true);
-          if (ap.rows === 4) pts = [0, 1, 2, 3].map((k) => ({ x: ap.data32S[k * 2], y: ap.data32S[k * 2 + 1] }));
-          ap.delete();
-          if (pts) break;
-        }
-        let how = 'poly';
-        if (!pts) {
-          // Rounded or broken corners: fall back to the minimum-area rectangle.
-          const r = cv.minAreaRect(hull);
-          pts = cv.RotatedRect.points(r).map((p) => ({ x: p.x, y: p.y }));
-          how = 'rect';
-        }
-        hull.delete();
-        c.delete();
-        const q = orderQuad(pts);
+  for (const m of maps) {
+    for (const bin of [m, V.invert(m)]) {
+      for (const reg of V.regions(bin, imgArea * 0.05)) {
+        const hull = V.hull(reg.pts);
+        const hullArea = V.polyArea(hull);
+        if (hullArea < imgArea * 0.05 || hullArea > imgArea * 0.98) continue;
+        const rough = V.reduceToQuad(hull);
+        if (!rough) continue;
+        // Hull area over the inscribed quad: about 1 for a quadrilateral,
+        // higher for round or many-sided shapes.
+        const fill = hullArea / V.polyArea(rough);
+        // Snap every side onto a straight edge; a region that merged with the
+        // background, or one inside the card, ends up on the real outline or
+        // fails the support test.
+        const snapped = V.snapQuad(V.refineQuad(rough, reg.pts), support, Math.round(0.04 * Math.max(W0, H0)));
+        const q = orderQuad(snapped.quad);
         const ratio = quadRatio(q);
-        const qa = quadArea(q);
-        // Contour area close to quad area means the shape really is a quadrilateral.
-        const fill = area / qa;
         const ratioErr = Math.abs(Math.log(ratio / CARD_RATIO));
         // The photo's own frame (a border around the whole image) is not a card.
-        const W0 = small.cols; const H0 = small.rows; const tol = 0.02 * Math.max(W0, H0);
+        const tol = 0.02 * Math.max(W0, H0);
         const atFrame = [[0, 0], [W0, 0], [W0, H0], [0, H0]].filter(([fx, fy]) => q.some((p) => Math.hypot(p.x - fx, p.y - fy) < tol)).length >= 3;
-        if (atFrame || ratioErr > 0.35 || fill < 0.8) { rejected.push({ areaPct: +(100 * qa / imgArea).toFixed(1), ratio: +ratio.toFixed(2), fill: +fill.toFixed(2), how }); continue; }
-        const score = (qa / imgArea) * (1 - ratioErr) * fill * (how === 'poly' ? 1 : 0.9);
-        found.push({ quad: q.map((p) => ({ x: p.x / scale, y: p.y / scale })), score, ratio, fill, how });
+        const qa = V.polyArea(q);
+        // Three sides must sit on clear edges; the fourth may be faint (glare,
+        // a pale card on a pale table).
+        const covs = [...snapped.covs].sort((x, y) => x - y);
+        snapped.support = covs.reduce((x, y) => x + y, 0) / 4;
+        if (atFrame || ratioErr > 0.25 || fill > 1.2 || covs[1] < 0.55 || covs[0] < 0.2 || qa < imgArea * 0.04) {
+          rejected.push({ areaPct: +(100 * qa / imgArea).toFixed(1), ratio: +ratio.toFixed(2), fill: +fill.toFixed(2), support: +snapped.support.toFixed(2), quad: q.map((p) => ({ x: p.x / scale, y: p.y / scale })), hull: hull.map((p) => ({ x: p.x / scale, y: p.y / scale })) });
+          continue;
+        }
+        const score = (qa / imgArea) * (1 - ratioErr) * snapped.support ** 2;
+        found.push({ quad: q.map((p) => ({ x: p.x / scale, y: p.y / scale })), score, ratio, fill, support: snapped.support, how: 'poly' });
       }
-      contours.delete(); hier.delete(); m.delete();
     }
-    closed.delete();
   }
-  for (const e of edgeMaps) e.delete();
-  kernel.delete(); small.delete(); gray.delete(); blur.delete();
+  // Line candidates: quads built from the strongest straight lines.
+  const lines = V.houghLines(V.canny(blur, 30, 90), 30, Math.round(0.08 * Math.min(W0, H0)));
+  for (const raw of V.lineQuads(lines, W0, H0)) {
+    const qa0 = V.polyArea(raw);
+    if (qa0 < imgArea * 0.04 || qa0 > imgArea * 0.95) continue;
+    const q0 = orderQuad(raw);
+    const ratio0 = quadRatio(q0);
+    if (Math.abs(Math.log(ratio0 / CARD_RATIO)) > 0.25) continue;
+    const covs0 = raw.map((p, i) => V.coverage(support, p, raw[(i + 1) % 4])).sort((x, y) => x - y);
+    if (covs0[1] < 0.55 || covs0[0] < 0.2) continue;
+    const snapped = V.snapQuad(raw, support, 4);
+    const q = orderQuad(snapped.quad);
+    const ratio = quadRatio(q);
+    const ratioErr = Math.abs(Math.log(ratio / CARD_RATIO));
+    const covs = [...snapped.covs].sort((x, y) => x - y);
+    const sup = covs.reduce((x, y) => x + y, 0) / 4;
+    const qa = V.polyArea(q);
+    if (ratioErr > 0.25 || covs[1] < 0.55 || covs[0] < 0.2) continue;
+    const score = (qa / imgArea) * (1 - ratioErr) * sup ** 2;
+    found.push({ quad: q.map((p) => ({ x: p.x / scale, y: p.y / scale })), score, ratio, fill: 1, support: sup, how: 'lines' });
+  }
 
   // Merge near-duplicates (the same card found by several maps).
   found.sort((a, b) => b.score - a.score);
   const out = [];
   for (const f of found) {
-    const dup = out.some((o) => o.quad.every((p, i) => dist(p, f.quad[i]) < 0.03 * Math.max(srcRGBA.cols, srcRGBA.rows)));
+    const dup = out.some((o) => o.quad.every((p, i) => dist(p, f.quad[i]) < 0.03 * Math.max(rgba.w, rgba.h)));
     if (!dup) out.push(f);
   }
   rejected.sort((a, b) => b.areaPct - a.areaPct);
@@ -207,12 +177,15 @@ function detectCards(srcRGBA) {
 }
 
 // ---------- perspective ----------
+const flatCorners = (w, h) => [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: h }, { x: 0, y: h }];
+// Photo -> flat card (inverse false) or flat card -> photo (inverse true).
 function homography(quad, w, h, inverse) {
-  const src = cv.matFromArray(4, 1, cv.CV_32FC2, quad.flatMap((p) => [p.x, p.y]));
-  const dst = cv.matFromArray(4, 1, cv.CV_32FC2, [0, 0, w, 0, w, h, 0, h]);
-  const M = inverse ? cv.getPerspectiveTransform(dst, src) : cv.getPerspectiveTransform(src, dst);
-  src.delete(); dst.delete();
-  return M;
+  return inverse ? V.perspective(flatCorners(w, h), quad) : V.perspective(quad, flatCorners(w, h));
+}
+
+// The card, rectified to FLAT_W x FLAT_H.
+function flatten(rgba, quad) {
+  return V.warp(rgba, homography(quad, FLAT_W, FLAT_H, true), FLAT_W, FLAT_H);
 }
 
 function cardQuad() {
@@ -224,38 +197,22 @@ function cardQuad() {
 // Maps a card-fraction rectangle onto the photo: returns 4 image points.
 function projectRect(M, [x, y, w, h]) {
   const m = MARGIN;
-  const pts = [[x - m, y - m], [x + w + m, y - m], [x + w + m, y + h + m], [x - m, y + h + m]]
-    .map(([u, v]) => [Math.min(1, Math.max(0, u)) * FLAT_W, Math.min(1, Math.max(0, v)) * FLAT_H]);
-  const src = cv.matFromArray(4, 1, cv.CV_32FC2, pts.flat());
-  const dst = new cv.Mat();
-  cv.perspectiveTransform(src, dst, M);
-  const out = [0, 1, 2, 3].map((i) => ({ x: dst.data32F[i * 2], y: dst.data32F[i * 2 + 1] }));
-  src.delete(); dst.delete();
-  return out;
+  return [[x - m, y - m], [x + w + m, y - m], [x + w + m, y + h + m], [x - m, y + h + m]]
+    .map(([u, v]) => V.apply(M, Math.min(1, Math.max(0, u)) * FLAT_W, Math.min(1, Math.max(0, v)) * FLAT_H));
 }
 
-// Upright-orientation check on the rectified card, to suggest a 180° flip.
-// Front: the photo is the darkest large block on the left. Back: the MRZ is a
-// dense band of text at the bottom.
-function orientationScore(flatGray, side) {
-  const band = (x, y, w, h) => {
-    const r = flatGray.roi(new cv.Rect(Math.round(x * FLAT_W), Math.round(y * FLAT_H), Math.round(w * FLAT_W), Math.round(h * FLAT_H)));
-    const mean = cv.mean(r)[0];
-    const lap = new cv.Mat();
-    cv.Laplacian(r, lap, cv.CV_16S);
-    const abs = new cv.Mat();
-    cv.convertScaleAbs(lap, abs);
-    const edges = cv.mean(abs)[0];
-    r.delete(); lap.delete(); abs.delete();
-    return { mean, edges };
-  };
+// Upright check on the rectified card, to suggest a 180° flip.
+// Front: the photo is the darkest large block on the left. Back: the gold
+// chip sits left of centre; turned 180° it would be at the mirrored spot on
+// the right, which is plain pale background.
+function orientationScore(flatRGBA, side) {
+  const g = V.toGray(flatRGBA);
+  const band = (x, y, w, h) => V.bandStats(g, Math.round(x * FLAT_W), Math.round(y * FLAT_H), Math.round(w * FLAT_W), Math.round(h * FLAT_H));
   if (side === 'front') {
     const left = band(0.04, 0.2, 0.3, 0.65);
     const right = band(0.66, 0.15, 0.3, 0.65);
     return right.mean - left.mean;            // > 0 when the dark photo is on the left
   }
-  // The gold chip sits left of centre; turned 180° it would be at the
-  // mirrored spot on the right, which is plain pale background.
   const chip = band(0.08, 0.31, 0.15, 0.22);
   const mirror = band(0.77, 0.47, 0.15, 0.22);
   return (mirror.mean - chip.mean) + (chip.edges - mirror.edges);  // > 0 when upright
@@ -274,10 +231,10 @@ function render() {
   const out = $('out');
   const img = state.img;
   if (!img) return;
-  out.width = img.width; out.height = img.height;
+  out.width = state.rgba.w; out.height = state.rgba.h;
   const ctx = out.getContext('2d');
   ctx.drawImage(img, 0, 0);
-  const lw = Math.max(2, img.width / 400);
+  const lw = Math.max(2, out.width / 400);
   const side = $('side').value;
   const prof = PROFILES[$('profile').value][side];
   const layout = LAYOUT[side];
@@ -294,15 +251,9 @@ function render() {
   drawPoly(ctx, q, null, '#22c55e', lw * 1.5);
   ctx.fillStyle = '#22c55e';
   ctx.beginPath(); ctx.arc(q[0].x, q[0].y, lw * 4, 0, 7); ctx.fill();
-  toImg.delete();
 
   // Rectified view with the layout and a 5 % grid, to check the template.
-  const src = cv.imread(img);
-  const toFlat = homography(q, FLAT_W, FLAT_H, false);
-  const warped = new cv.Mat();
-  cv.warpPerspective(src, warped, toFlat, new cv.Size(FLAT_W, FLAT_H), cv.INTER_LINEAR);
-  cv.imshow(flat, warped);
-  src.delete(); toFlat.delete(); warped.delete();
+  V.toCanvas(flatten(state.rgba, q), flat);
   fctx.strokeStyle = 'rgba(255,255,255,.25)';
   fctx.lineWidth = 1;
   for (let i = 1; i < 20; i += 1) {
@@ -323,28 +274,21 @@ function render() {
 
 // ---------- flow ----------
 async function analyse(img) {
-  const src = cv.imread(img);
-  const { cards, ms } = detectCards(src);
-  state.cards = cards.map((c) => ({ quad: c.quad.map((p) => [Math.round(p.x), Math.round(p.y)]), ratio: +c.ratio.toFixed(3), fill: +c.fill.toFixed(2), score: +c.score.toFixed(3), how: c.how }));
+  state.rgba = V.fromImage(img);
+  const { cards, ms } = detectCards(state.rgba);
+  state.cards = cards.map((c) => ({ quad: c.quad.map((p) => [Math.round(p.x), Math.round(p.y)]), ratio: +c.ratio.toFixed(3), fill: +c.fill.toFixed(2), support: +c.support.toFixed(2), score: +c.score.toFixed(3) }));
   state.quad = cards.length ? cards[0].quad : null;
   state.flipped = false;
   let orient = '';
   if (state.quad) {
-    const toFlat = homography(state.quad, FLAT_W, FLAT_H, false);
-    const warped = new cv.Mat();
-    cv.warpPerspective(src, warped, toFlat, new cv.Size(FLAT_W, FLAT_H));
-    const g = new cv.Mat();
-    cv.cvtColor(warped, g, cv.COLOR_RGBA2GRAY);
-    const s = orientationScore(g, $('side').value);
+    const s = orientationScore(flatten(state.rgba, state.quad), $('side').value);
     state.flipped = s < 0;
     orient = `orientation score ${s.toFixed(1)} -> ${state.flipped ? 'flipped 180°' : 'upright'}`;
-    toFlat.delete(); warped.delete(); g.delete();
   }
-  src.delete();
   const c = cards[0];
   state.info = [
-    `image ${img.width}x${img.height}, detection ${ms.toFixed(0)} ms, ${cards.length} candidate(s)`,
-    c ? `best: ratio ${c.ratio.toFixed(3)} (card ${CARD_RATIO.toFixed(3)}), fill ${c.fill.toFixed(2)}, via ${c.how}` : '',
+    `image ${state.rgba.w}x${state.rgba.h}, detection ${ms.toFixed(0)} ms, ${cards.length} candidate(s)`,
+    c ? `best: ratio ${c.ratio.toFixed(3)} (card ${CARD_RATIO.toFixed(3)}), fill ${c.fill.toFixed(2)}, edge support ${c.support.toFixed(2)}` : '',
     orient,
   ].filter(Boolean).join('\n');
   render();
@@ -366,28 +310,34 @@ function loadImage(file) {
 // and checks how far the detected corners land from the true ones.
 function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 2 ** 32; }; }
 
-function synthScene(cardRGBA, r, kind) {
+function synthScene(card, r, kind) {
   const W = 1600;
   const H = 1200;
-  const bg = new cv.Mat(H, W, cv.CV_8UC4);
+  const cnv = document.createElement('canvas');
+  cnv.width = W; cnv.height = H;
+  const ctx = cnv.getContext('2d', { willReadFrequently: true });
   const base = kind === 'dark' ? 40 : kind === 'light' ? 225 : 140;
-  bg.setTo(new cv.Scalar(base, base * 0.95, base * 0.9, 255));
+  ctx.fillStyle = `rgb(${base},${base * 0.95},${base * 0.9})`;
+  ctx.fillRect(0, 0, W, H);
   if (kind === 'wood' || kind === 'pattern') {
     // Stripes or a grid of tiles as a busy background.
     for (let i = 0; i < 60; i += 1) {
       const y = Math.round(r() * H);
       const c = base + (r() - 0.5) * 60;
-      cv.line(bg, new cv.Point(0, y), new cv.Point(W, Math.round(y + (r() - 0.5) * 200)), new cv.Scalar(c, c * 0.9, c * 0.75, 255), 2 + Math.round(r() * 8));
+      ctx.strokeStyle = `rgb(${c},${c * 0.9},${c * 0.75})`;
+      ctx.lineWidth = 2 + Math.round(r() * 8);
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, Math.round(y + (r() - 0.5) * 200)); ctx.stroke();
     }
-    if (kind === 'pattern') for (let x = 0; x < W; x += 120) cv.line(bg, new cv.Point(x, 0), new cv.Point(x, H), new cv.Scalar(60, 60, 60, 255), 3);
+    if (kind === 'pattern') {
+      ctx.strokeStyle = 'rgb(60,60,60)'; ctx.lineWidth = 3;
+      for (let x = 0; x < W; x += 120) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+    }
   }
-  // Sensor-like noise, added in JS (randn is not in every opencv.js build).
-  const px = bg.data;
+  const scene = { w: W, h: H, data: ctx.getImageData(0, 0, W, H).data };
+  const px = scene.data;
   for (let i = 0; i < px.length; i += 4) {
     const n = (r() + r() + r() - 1.5) * 16;
-    px[i] = Math.max(0, Math.min(255, px[i] + n));
-    px[i + 1] = Math.max(0, Math.min(255, px[i + 1] + n));
-    px[i + 2] = Math.max(0, Math.min(255, px[i + 2] + n));
+    px[i] += n; px[i + 1] += n; px[i + 2] += n;
   }
 
   // A random card position: 45-80 % of the width, rotated, with perspective.
@@ -398,42 +348,46 @@ function synthScene(cardRGBA, r, kind) {
   const ang = (r() - 0.5) * (kind === 'portrait' ? 0 : 0.7) + (kind === 'portrait' ? Math.PI / 2 : 0);
   const persp = 0.12;
   const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => {
-    const px = (u * cw) / 2 * (1 + (r() - 0.5) * persp);
-    const py = (v * ch) / 2 * (1 + (r() - 0.5) * persp);
-    return { x: cx + px * Math.cos(ang) - py * Math.sin(ang), y: cy + px * Math.sin(ang) + py * Math.cos(ang) };
+    const dx = (u * cw) / 2 * (1 + (r() - 0.5) * persp);
+    const dy = (v * ch) / 2 * (1 + (r() - 0.5) * persp);
+    return { x: cx + dx * Math.cos(ang) - dy * Math.sin(ang), y: cy + dx * Math.sin(ang) + dy * Math.cos(ang) };
   });
-  const M = homography(corners, cardRGBA.cols, cardRGBA.rows, true);
-  const warped = new cv.Mat();
-  cv.warpPerspective(cardRGBA, warped, M, new cv.Size(W, H), cv.INTER_LINEAR, cv.BORDER_CONSTANT, new cv.Scalar(0, 0, 0, 0));
-  // Paste through a mask of the card shape.
-  const mask = cv.Mat.zeros(H, W, cv.CV_8UC1);
-  const poly = cv.matFromArray(4, 1, cv.CV_32SC2, corners.flatMap((p) => [Math.round(p.x), Math.round(p.y)]));
-  const polys = new cv.MatVector();
-  polys.push_back(poly);
-  cv.fillPoly(mask, polys, new cv.Scalar(255));
-  warped.copyTo(bg, mask);
-  if (kind === 'glare') {
-    const glare = cv.Mat.zeros(H, W, cv.CV_8UC4);
-    cv.circle(glare, new cv.Point(Math.round(cx), Math.round(cy - ch / 4)), Math.round(ch / 3), new cv.Scalar(255, 255, 255, 0), -1);
-    cv.GaussianBlur(glare, glare, new cv.Size(0, 0), ch / 8);
-    cv.add(bg, glare, bg);
-    glare.delete();
+  // Keep the whole card inside the frame (a portrait card can be taller than
+  // the scene): shrink it about its centre, then shift it in.
+  {
+    const xs = corners.map((p) => p.x); const ys = corners.map((p) => p.y);
+    const k = Math.min(1, (0.94 * W) / (Math.max(...xs) - Math.min(...xs)), (0.94 * H) / (Math.max(...ys) - Math.min(...ys)));
+    corners.forEach((p) => { p.x = cx + (p.x - cx) * k; p.y = cy + (p.y - cy) * k; });
+    const x0 = Math.min(...corners.map((p) => p.x)); const x1 = Math.max(...corners.map((p) => p.x));
+    const y0 = Math.min(...corners.map((p) => p.y)); const y1 = Math.max(...corners.map((p) => p.y));
+    const sx = x0 < 0.03 * W ? 0.03 * W - x0 : x1 > 0.97 * W ? 0.97 * W - x1 : 0;
+    const sy = y0 < 0.03 * H ? 0.03 * H - y0 : y1 > 0.97 * H ? 0.97 * H - y1 : 0;
+    corners.forEach((p) => { p.x += sx; p.y += sy; });
   }
-  cv.GaussianBlur(bg, bg, new cv.Size(3, 3), 0);
-  M.delete(); warped.delete(); mask.delete(); poly.delete(); polys.delete();
+  // Scene pixel -> card pixel; warp() leaves pixels outside the card alone.
+  V.warp(card, V.perspective(corners, flatCorners(card.w - 1, card.h - 1)), W, H, scene, corners);
+  if (kind === 'glare') {
+    // A soft white spot on the upper half of the card.
+    const gx = corners.reduce((t, p) => t + p.x, 0) / 4; const gy = corners.reduce((t, p) => t + p.y, 0) / 4 - ch / 4; const rad = ch / 3; const sig = ch / 8;
+    for (let y = 0; y < H; y += 1) {
+      for (let x = 0; x < W; x += 1) {
+        const d = Math.max(0, Math.hypot(x - gx, y - gy) - rad);
+        if (d > 3 * sig) continue;
+        const a = 255 * Math.exp(-(d * d) / (2 * sig * sig));
+        const i = (y * W + x) * 4;
+        px[i] += a; px[i + 1] += a; px[i + 2] += a;
+      }
+    }
+  }
   // The generation order is the card's own TL, TR, BR, BL: keep it as the
   // ground truth (re-sorting by position would lose it on portrait shots).
-  return { scene: bg, corners, diag: Math.hypot(cw, ch) };
+  return { scene: V.blur(scene, V.G3, 4), corners, diag: Math.hypot(corners[2].x - corners[0].x, corners[2].y - corners[0].y) };
 }
 
 function synthTest(n, seed) {
   const side = $('side').value;
   if (!state.quad) throw new Error('load a photo with a detected card first');
-  const src = cv.imread(state.img);
-  const toFlat = homography(cardQuad(), FLAT_W, FLAT_H, false);
-  const card = new cv.Mat();
-  cv.warpPerspective(src, card, toFlat, new cv.Size(FLAT_W, FLAT_H));
-  src.delete(); toFlat.delete();
+  const card = flatten(state.rgba, cardQuad());
   const r = rng(seed || 1);
   const kinds = ['plain', 'dark', 'light', 'wood', 'pattern', 'glare', 'portrait'];
   const rows = [];
@@ -443,41 +397,42 @@ function synthTest(n, seed) {
     const { cards, ms } = detectCards(scene);
     let err = null;
     let orientOk = null;
-    if (cards.length) {
-      const q = cards[0].quad;
+    const top = cards[0];
+    if (top) {
+      const q = top.quad;
       // The detector does not know which way is up: compare with the best of
-      // the two 180° orders.
+      // the two 180° orders, then check what the orientation test picks.
       const e1 = Math.max(...q.map((p, k) => dist(p, corners[k])));
       const e2 = Math.max(...q.map((p, k) => dist(p, corners[(k + 2) % 4])));
       err = Math.min(e1, e2) / diag;
-      // Did the orientation heuristic pick the right way up?
-      const M = homography(q, FLAT_W, FLAT_H, false);
-      const flat = new cv.Mat(); const g = new cv.Mat();
-      cv.warpPerspective(scene, flat, M, new cv.Size(FLAT_W, FLAT_H));
-      cv.cvtColor(flat, g, cv.COLOR_RGBA2GRAY);
-      const upright = orientationScore(g, side) > 0;
-      orientOk = (e1 <= e2) === upright;
-      M.delete(); flat.delete(); g.delete();
+      orientOk = (e1 <= e2) === (orientationScore(flatten(scene, q), side) > 0);
     }
-    const top = cards[0];
-    const area = (q) => Math.abs(q.reduce((a, p, k) => a + p.x * q[(k + 1) % 4].y - q[(k + 1) % 4].x * p.y, 0)) / 2;
-    rows.push({ kind, found: cards.length > 0, errPct: err === null ? null : +(err * 100).toFixed(2), ms: Math.round(ms), orientOk,
-      n: cards.length, ratio: top ? +top.ratio.toFixed(2) : null, areaRel: top ? +(area(top.quad) / area(corners)).toFixed(2) : null, how: top ? top.how : null });
-    scene.delete();
+    rows.push({ kind, found: !!top, errPct: err === null ? null : +(err * 100).toFixed(2), ms: Math.round(ms), orientOk,
+      n: cards.length, ratio: top ? +top.ratio.toFixed(2) : null, support: top ? +top.support.toFixed(2) : null, areaRel: top ? +(V.polyArea(top.quad) / V.polyArea(corners)).toFixed(2) : null });
   }
-  card.delete();
   return rows;
 }
 
-async function init() {
-  const t0 = performance.now();
-  try {
-    cv = await loadCv();
-  } catch (e) {
-    $('status').textContent = `OpenCV no ha cargado: ${e.message}`;
-    return;
-  }
-  $('status').textContent = `OpenCV ${cv.getBuildInformation ? (cv.getBuildInformation().match(/Version control:\s*(\S+)/) || [])[1] || '' : ''} listo en ${Math.round(performance.now() - t0)} ms (desde que se ejecuta este script).`;
+// Debug: scene number `i` of synthTest(…, seed) as a PNG data URL, with the
+// true outline (white) and the detected one (green).
+function synthShot(i, seed, side) {
+  const card = flatten(state.rgba, cardQuad());
+  const r = rng(seed || 1);
+  const kinds = ['plain', 'dark', 'light', 'wood', 'pattern', 'glare', 'portrait'];
+  let sc = null;
+  for (let k = 0; k <= i; k += 1) sc = synthScene(card, r, kinds[k % kinds.length]);
+  const { cards } = detectCards(sc.scene);
+  const c = document.createElement('canvas');
+  V.toCanvas(sc.scene, c);
+  const ctx = c.getContext('2d');
+  drawPoly(ctx, sc.corners, null, '#fff', 4);
+  (state.rejected || []).slice(0, 3).forEach((rj) => { drawPoly(ctx, rj.hull, null, 'rgba(0,128,255,.9)', 2); drawPoly(ctx, rj.quad, null, 'rgba(255,0,0,.9)', 3); });
+  cards.forEach((cd, j) => drawPoly(ctx, cd.quad, null, j ? 'rgba(255,0,255,.8)' : '#22c55e', j ? 3 : 5));
+  return { url: c.toDataURL('image/jpeg', 0.8), rejected: state.rejected.map(({ quad, hull, ...r }) => r), cards: cards.map((cd) => ({ ratio: +cd.ratio.toFixed(2), support: +cd.support.toFixed(2) })) };
+}
+
+function init() {
+  $('status').textContent = 'Detección en JS puro (sin OpenCV, sin eval, sin WASM).';
   $('file').addEventListener('change', async (e) => {
     const f = e.target.files[0];
     if (!f) return;
@@ -493,16 +448,9 @@ async function init() {
   // Orientation score of the current quad, as given and turned 180°.
   const orientCheck = (side) => [0, 2].map((k) => {
     const q = state.quad.map((_, i) => state.quad[(i + k) % 4]);
-    const src = cv.imread(state.img);
-    const M = homography(q, FLAT_W, FLAT_H, false);
-    const flat = new cv.Mat(); const g = new cv.Mat();
-    cv.warpPerspective(src, flat, M, new cv.Size(FLAT_W, FLAT_H));
-    cv.cvtColor(flat, g, cv.COLOR_RGBA2GRAY);
-    const sc = orientationScore(g, side);
-    src.delete(); M.delete(); flat.delete(); g.delete();
-    return +sc.toFixed(1);
+    return +orientationScore(flatten(state.rgba, q), side).toFixed(1);
   });
-  window.__proto = { orientCheck, synthTest, state, LAYOUT, analyse, useCard, render, ready: true };
+  window.__proto = { synthShot, orientCheck, synthTest, state, LAYOUT, analyse, useCard, render, ready: true };
 }
 
 init();
