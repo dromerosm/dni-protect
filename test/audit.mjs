@@ -32,12 +32,12 @@ check(!/url\s*\(|@import/.test(css), 'src/style.css loads an external resource')
 check(pkg.devDependencies['libheif-js'] === heifPkg.version, 'libheif-js is not pinned to the installed version');
 const lockEntry = lock.packages && lock.packages['node_modules/libheif-js'];
 check(lockEntry && lockEntry.version === heifPkg.version && /^sha512-/.test(lockEntry.integrity || ''), 'libheif-js missing from package-lock.json or without integrity');
-const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
-check((html.match(/<script>/g) || []).length === 2, 'dist/index.html must have exactly two inline <script> blocks');
+const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/gi)].map((m) => m[1]);
+check((html.match(/<script>/gi) || []).length === 2, 'dist/index.html must have exactly two inline <script> blocks');
 // The only other <script> is one JSON-LD data block for search engines. Browsers
 // never run data blocks, and it must parse as plain JSON.
-const dataBlocks = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
-check((html.match(/<script/g) || []).length === 3 && dataBlocks.length === 1, 'dist/index.html must have two code scripts and one JSON-LD block, nothing else');
+const dataBlocks = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/gi)];
+check((html.match(/<script/gi) || []).length === 3 && dataBlocks.length === 1, 'dist/index.html must have two code scripts and one JSON-LD block, nothing else');
 let ld = null;
 try { ld = JSON.parse(dataBlocks[0][1]); } catch { /* reported below */ }
 check(ld && ld['@type'] === 'WebApplication' && !/<|\bfunction\b|=>/.test(dataBlocks[0][1]), 'the JSON-LD block is not plain WebApplication data');
@@ -52,7 +52,7 @@ const urls = own.replace(/http:\/\/www\.w3\.org\/2000\/svg/g, '').match(/https?:
 const metaLinks = ['https://dni-protect.crafted4ai.com/', 'https://dni-protect.crafted4ai.com/og-image.png', 'https://schema.org'];
 const allowedLinks = [...metaLinks, 'https://github.com/catdad-experiments/libheif-js', 'https://github.com/strukturag/libheif', 'https://github.com/dromerosm/dni-protect', 'https://dni-protect.crafted4ai.com/proteger-dni', 'https://crafted4ai.com/'];
 for (const u of urls) check(allowedLinks.includes(u), `dist/index.html references ${u}`);
-for (const u of allowedLinks.filter((x) => x.startsWith('https://github.com/'))) check(new RegExp(`<a href="${u}" rel="noreferrer noopener"`).test(own), `link ${u} is not a plain noreferrer <a>`);
+for (const u of allowedLinks.filter((x) => x.startsWith('https://github.com/'))) check(own.includes(`<a href="${u}" rel="noreferrer noopener"`), `link ${u} is not a plain noreferrer <a>`);
 // The hosted page's own URL appears only as text inside <code> (a command to check the download).
 // Absolute links to its own host appear only in <link rel="canonical|alternate">
 // (read by search engines, never fetched). The icon is an inline data: URL.
