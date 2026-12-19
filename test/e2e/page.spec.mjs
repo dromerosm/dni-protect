@@ -555,9 +555,11 @@ test('a drawn box does not grow when the picture changes back and forth', async 
   await drawBox(page, 0.55, 0.3, 0.75, 0.45);
   const first = await blackPixels(page);
   expect(first).toBeGreaterThan(0.02);
+  // Card to a whole photo turned 15° off, and back, several times: each trip
+  // through a turned frame would enlarge a box that is only a bounding box.
   for (let i = 0; i < 4; i += 1) {
     await page.locator('#whole').click();
-    await page.locator('#rotate').click();
+    await page.locator('#fine').fill(String(i % 2 ? -15 : 15));
     await page.locator('#whole').click();
   }
   await page.locator('#gray').uncheck();
@@ -690,4 +692,19 @@ test('the downloaded offline copy protects itself when opened from disk', async 
   const frame = page.frameLocator('iframe');
   await expect(frame.locator('#error')).toContainText('dentro de otra página');
   await expect(frame.locator('#file-front')).toBeDisabled();
+});
+
+test('a download keeps what was on screen when its button was pressed', async ({ page }) => {
+  await page.goto('/');
+  await load(page, 'front', 2);
+  await page.locator('#wm-recipient').fill('Hotel Sol');
+  // Press the button and change the recipient straight away, before the
+  // file is encoded: the file is named after the first one.
+  const [d] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => {
+    document.getElementById('dl-pdf').click();
+    const r = document.getElementById('wm-recipient');
+    r.value = 'Otra Empresa';
+    r.dispatchEvent(new Event('input', { bubbles: true }));
+  })]);
+  expect(d.suggestedFilename()).toMatch(/^DNI-hotel-sol-\d{4}-\d{2}\.pdf$/);
 });
