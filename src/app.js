@@ -9,6 +9,9 @@
 const MAX_SIDE = 1600;   // longest side of the output, in pixels
 const JPEG_QUALITY = 0.88;
 const SRC_SIDE = 2400;   // longest side of the copy the card is found and rectified from
+const MAX_FILE_BYTES = 40 * 1024 * 1024;   // a 48-megapixel phone JPEG is about 15 MB
+const MAX_PIXELS = 50e6;   // decoded size, checked before any full-size copy is made
+const MIN_SIDE = 32;       // smaller photos cannot show an ID card
 
 const I18N = {
   es: {
@@ -90,7 +93,6 @@ const I18N = {
     markCorners: 'Marcar esquinas',
     cornersDone: 'Listo',
     useWhole: 'Usar la foto entera',
-    dropDrawn: 'Se quitarán los rectángulos que has dibujado, porque no encajan en la otra imagen. ¿Seguir?',
     useCard: 'Usar solo la tarjeta',
     rotate180: 'Girar 180°',
     modelLabel: 'Modelo',
@@ -122,10 +124,16 @@ const I18N = {
     repo: 'Código fuente y auditoría en GitHub',
     howLink: 'Cómo funciona',
     footer: 'Sin servidor, sin cookies, sin analítica. Puedes comprobarlo en las herramientas de desarrollo del navegador, pestaña Red.',
-    credits: 'Las fotos HEIC se decodifican con libheif (LGPL-3.0), incluida sin cambios a partir de libheif-js:',
-    errPdf: 'Por ahora solo se aceptan imágenes (JPG, PNG, WebP o HEIC). Si tienes un PDF, haz una captura o expórtalo como imagen.',
-    errFormat: 'El navegador no puede abrir este archivo. Prueba con JPG o PNG.',
-    errHeic: 'No se ha podido leer la foto HEIC. Prueba a abrir la página en Safari o a exportarla como JPG.',
+    formatsHelp: 'Formatos: JPG, PNG o WebP. Las fotos HEIC del iPhone no se admiten: en el iPhone, elige Ajustes > Cámara > Formatos > Más compatible; en el Mac, abre la foto en Vista Previa y usa Archivo > Exportar como JPEG.',
+    errPdf: 'Solo se aceptan imágenes JPG, PNG o WebP. Si tienes un PDF, haz una captura o expórtalo como imagen.',
+    errFormat: 'Este archivo no es una imagen JPG, PNG o WebP que el navegador pueda abrir.',
+    errHeic: 'Las fotos HEIC no se admiten. Conviértela a JPG antes: en el Mac, ábrela en Vista Previa y usa Archivo > Exportar; en el iPhone, Ajustes > Cámara > Formatos > Más compatible.',
+    errTooBig: 'La imagen es demasiado grande (máximo 40 MB y 50 megapíxeles).',
+    errTooSmall: 'La imagen es demasiado pequeña para ver una tarjeta.',
+    errExport: 'No se ha podido generar el archivo. Prueba de nuevo o con otro navegador.',
+    errFramed: 'Esta página no funciona dentro de otra página. Ábrela directamente.',
+    cardRental: 'Si la copia es para un alquiler de coches, tapa tú también el número de soporte: esta propuesta tapa lo que un hotel no necesita.',
+    saveAs: (names) => `Se guardará como: ${names}. El nombre incluye el destinatario que escribiste en la marca de agua.`,
     timing: (ms) => `Último procesado: ${ms} ms en este dispositivo.`,
     filePrefix: 'DNI',
     fileDefault: 'protegido',
@@ -211,7 +219,6 @@ const I18N = {
     markCorners: 'Mark corners',
     cornersDone: 'Done',
     useWhole: 'Use the whole photo',
-    dropDrawn: 'The boxes you drew will be removed, because they do not fit the other picture. Continue?',
     useCard: 'Use only the card',
     rotate180: 'Rotate 180°',
     modelLabel: 'Model',
@@ -243,10 +250,16 @@ const I18N = {
     repo: 'Source code and audit on GitHub',
     howLink: 'How it works',
     footer: 'No server, no cookies, no analytics. You can check it in your browser developer tools, Network tab.',
-    credits: 'HEIC photos are decoded with libheif (LGPL-3.0), included unchanged from libheif-js:',
-    errPdf: 'Only images are accepted for now (JPG, PNG, WebP or HEIC). If you have a PDF, take a screenshot or export it as an image.',
-    errFormat: 'Your browser cannot open this file. Try JPG or PNG.',
-    errHeic: 'Could not read the HEIC photo. Try opening the page in Safari or exporting it as JPG.',
+    formatsHelp: 'Formats: JPG, PNG or WebP. iPhone HEIC photos are not accepted: on the iPhone, choose Settings > Camera > Formats > Most Compatible; on a Mac, open the photo in Preview and use File > Export as JPEG.',
+    errPdf: 'Only JPG, PNG or WebP images are accepted. If you have a PDF, take a screenshot or export it as an image.',
+    errFormat: 'This file is not a JPG, PNG or WebP image your browser can open.',
+    errHeic: 'HEIC photos are not accepted. Convert it to JPG first: on a Mac, open it in Preview and use File > Export; on the iPhone, Settings > Camera > Formats > Most Compatible.',
+    errTooBig: 'The image is too large (40 MB and 50 megapixels at most).',
+    errTooSmall: 'The image is too small to show a card.',
+    errExport: 'Could not create the file. Try again or use another browser.',
+    errFramed: 'This page does not work inside another page. Open it directly.',
+    cardRental: 'If the copy is for a car rental, also cover the support number yourself: this proposal covers what a hotel does not need.',
+    saveAs: (names) => `It will be saved as: ${names}. The name includes the recipient you typed in the watermark.`,
     timing: (ms) => `Last processing: ${ms} ms on this device.`,
     filePrefix: 'ID',
     fileDefault: 'protected',
@@ -318,6 +331,8 @@ const state = {
   drag: null,
   corner: null,   // the corner being dragged: { i, dx, dy, id }
   blocked: 0,
+  loading: 0,     // photos being read: downloads wait until they are done
+  framed: false,
 };
 
 // ---------- i18n ----------
@@ -407,51 +422,18 @@ if (typeof PerformanceObserver === 'function') {
   try { new PerformanceObserver(refreshNet).observe({ type: 'resource', buffered: true }); } catch (_) { /* older browsers */ }
 }
 
-// ---------- HEIC ----------
-async function isHeif(file) {
-  if (/\.(heic|heif)$/i.test(file.name) || /hei[cf]/i.test(file.type)) return true;
-  // ISO-BMFF: bytes 4..8 are "ftyp", then the major brand.
-  const head = new Uint8Array(await file.slice(0, 12).arrayBuffer());
-  const ascii = String.fromCharCode(...head.slice(4, 12));
-  return /^ftyp(heic|heix|heim|heis|hevc|hevx|mif1|msf1)/.test(ascii);
-}
-
-let heifModule = null;
-async function heif() {
-  if (!heifModule) {
-    let m = globalThis.libheif;
-    if (!m) throw new Error('libheif missing');
-    if (typeof m === 'function') m = m();
-    if (m && typeof m.then === 'function') m = await m;
-    if (m && m.ready && typeof m.ready.then === 'function') await m.ready;
-    heifModule = m;
-  }
-  return heifModule;
-}
-
-async function decodeHeif(file) {
-  const t0 = performance.now();
-  const lib = await heif();
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const images = new lib.HeifDecoder().decode(bytes);
-  if (!images || !images.length) throw new Error('no image');
-  const img = images[0];
-  const w = img.get_width();
-  const h = img.get_height();
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  const ctx = c.getContext('2d');
-  const data = ctx.createImageData(w, h);
-  await new Promise((resolve, reject) => {
-    img.display(data, (out) => (out ? resolve() : reject(new Error('decode failed'))));
-  });
-  ctx.putImageData(data, 0, 0);
-  for (const i of images) if (typeof i.free === 'function') i.free();
-  const bmp = await createImageBitmap(c);
-  c.width = 0; c.height = 0;
-  showTiming(performance.now() - t0);
-  return bmp;
+// ---------- formats ----------
+// Reads the first bytes: only JPEG, PNG and WebP are opened, whatever the file
+// name or type says. HEIC and PDF are recognised only to explain what to do.
+async function sniff(file) {
+  const b = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+  const ascii = (i, j) => String.fromCharCode(...b.slice(i, j));
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpeg';
+  if (b[0] === 0x89 && ascii(1, 4) === 'PNG') return 'png';
+  if (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') return 'webp';
+  if (ascii(4, 8) === 'ftyp' && /^(heic|heix|heim|heis|hevc|hevx|mif1|msf1)$/.test(ascii(8, 12))) return 'heic';
+  if (ascii(0, 5) === '%PDF-') return 'pdf';
+  return '';
 }
 
 // ---------- loading ----------
@@ -461,43 +443,63 @@ function showError(msg) {
   el.hidden = !msg;
 }
 
+const loads = { front: 0, back: 0 };
+
 async function loadFile(key, file) {
   showError('');
-  if (!file) return;
+  if (!file || state.framed) return;
+  const gen = ++loads[key];   // a later file for this side replaces this one
+  state.loading += 1;
+  updateButtons();
+  try {
+    await readSide(key, file, gen);
+  } finally {
+    state.loading -= 1;
+    updateButtons();
+  }
+}
+
+// The new photo is prepared in a side of its own. The current side (photo,
+// boxes, preview) is replaced only once the new one is complete, so a photo
+// that fails half way can never leave the old picture without its boxes.
+async function readSide(key, file, gen) {
   const tLoad = performance.now();
-  if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) { showError(t('errPdf')); return; }
+  const kind = await sniff(file);
+  if (kind === 'pdf') { showError(t('errPdf')); return; }
+  if (kind === 'heic') { showError(t('errHeic')); return; }
+  if (!kind) { showError(t('errFormat')); return; }
+  if (file.size > MAX_FILE_BYTES) { showError(t('errTooBig')); return; }
   let bmp;
   try {
     bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
   } catch (_) {
-    // Chrome, Edge and Firefox cannot decode HEIC (iPhone photos); Safari can.
-    // For those, decode it here with the bundled libheif (WebAssembly).
-    if (await isHeif(file)) {
-      try {
-        bmp = await decodeHeif(file);
-      } catch (e) {
-        showError(`${t('errHeic')} (${e.message})`);
-        return;
-      }
-    } else {
-      showError(t('errFormat'));
-      return;
-    }
+    showError(t('errFormat'));
+    return;
   }
-  const s = state.sides[key];
-  if (s.bitmap) s.bitmap.close();
-  s.bitmap = bmp;
-  s.rotation = 0;
-  s.rects = [];
-  s.fileName = file.name;
-  s.autoFine = -detectSkew(bmp);   // rotate against the detected tilt
-  s.fine = s.autoFine;
-  findCard(s, key);
+  if (gen !== loads[key]) { bmp.close(); return; }
+  if (bmp.width * bmp.height > MAX_PIXELS) { bmp.close(); showError(t('errTooBig')); return; }
+  if (Math.min(bmp.width, bmp.height) < MIN_SIDE) { bmp.close(); showError(t('errTooSmall')); return; }
+  const n = newSide();
+  try {
+    n.bitmap = bmp;
+    n.fileName = file.name;
+    n.autoFine = -detectSkew(bmp);   // rotate against the detected tilt
+    n.fine = n.autoFine;
+    findCard(n, key);
+    buildBase(n);
+    autoBoxes(n);
+  } catch (_) {
+    bmp.close();
+    showError(t('errFormat'));
+    return;
+  }
+  const old = state.sides[key];
+  state.sides[key] = n;
+  if (old.bitmap) old.bitmap.close();
+  if (state.active === key) state.corner = null;
   $(`hint-${key}`).textContent = file.name;
   $(`drop-${key}`).classList.add('loaded');
-  buildBase(s);
-  autoBoxes(s);
-  showTiming(performance.now() - tLoad);  // decode + rotate + scale + grayscale
+  showTiming(performance.now() - tLoad);  // decode + find + rotate + scale + grayscale
   for (const id of ['editor', 'mark', 'export']) $(id).hidden = false;
   setActive(key);
 }
@@ -521,14 +523,7 @@ function buildBase(s) {
   if (!s.bitmap) { s.base = null; return; }
   if (s.useCard && s.card) { buildCardBase(s); return; }
   const t0 = performance.now();
-  const w0 = s.bitmap.width;
-  const h0 = s.bitmap.height;
-  const swap = s.rotation % 180 !== 0;
-  let W = swap ? h0 : w0;
-  let H = swap ? w0 : h0;
-  const k = Math.min(1, MAX_SIDE / Math.max(W, H));
-  W = Math.round(W * k);
-  H = Math.round(H * k);
+  const { w0, h0, W, H, k, cover } = wholeGeometry(s);
   const c = document.createElement('canvas');
   c.width = W;
   c.height = H;
@@ -537,9 +532,6 @@ function buildBase(s) {
   ctx.fillRect(0, 0, W, H);
   ctx.translate(W / 2, H / 2);
   ctx.rotate(((s.rotation + s.fine) * Math.PI) / 180);
-  // Straightening by a small angle would leave white wedges in the corners;
-  // zoom in just enough to cover the frame (a 2° turn crops about 3%).
-  const cover = coverScale(W, H, s.fine);
   ctx.scale(cover, cover);
   ctx.drawImage(s.bitmap, (-w0 * k) / 2, (-h0 * k) / 2, w0 * k, h0 * k);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -550,6 +542,67 @@ function buildBase(s) {
   }
   s.base = c;
   showTiming(performance.now() - t0);
+}
+
+// Size and placement of the whole photo in the editor: turned by the quarter
+// turns and the straightening angle, scaled to MAX_SIDE. Straightening by a
+// small angle would leave white wedges in the corners, so the photo is zoomed
+// just enough to cover the frame (a 2° turn crops about 3%).
+function wholeGeometry(s) {
+  const w0 = s.bitmap.width;
+  const h0 = s.bitmap.height;
+  const swap = s.rotation % 180 !== 0;
+  const k = Math.min(1, MAX_SIDE / Math.max(w0, h0));
+  const W = Math.max(1, Math.round((swap ? h0 : w0) * k));
+  const H = Math.max(1, Math.round((swap ? w0 : h0) * k));
+  return { w0, h0, W, H, k, cover: coverScale(W, H, s.fine), theta: ((s.rotation + s.fine) * Math.PI) / 180 };
+}
+
+// What the editor shows (fractions of the picture) and the photo copy the
+// card is found in (pixels of s.pix), in both directions. Boxes the user drew
+// go through the photo whenever the picture changes (quarter turn, corners,
+// model, way up, card or whole photo), so they keep covering the same spot.
+function frameOf(s) {
+  if (s.useCard && s.card) {
+    const card = s.card;   // this card, not whatever s.card becomes later
+    return { toPix: (u, v) => Card.fromCard(card, u, v), fromPix: (x, y) => Card.toCard(card, x, y), card: true };
+  }
+  const g = wholeGeometry(s);
+  const kx = s.pix.w / g.w0, ky = s.pix.h / g.h0;
+  const c = Math.cos(g.theta), sn = Math.sin(g.theta);
+  const m = g.cover * g.k;
+  return {
+    toPix: (u, v) => {
+      const px = u * g.W - g.W / 2, py = v * g.H - g.H / 2;
+      return { x: ((px * c + py * sn) / m + g.w0 / 2) * kx, y: ((-px * sn + py * c) / m + g.h0 / 2) * ky };
+    },
+    fromPix: (x, y) => {
+      const qx = x / kx - g.w0 / 2, qy = y / ky - g.h0 / 2;
+      return { x: ((qx * c - qy * sn) * m + g.W / 2) / g.W, y: ((qx * sn + qy * c) * m + g.H / 2) / g.H };
+    },
+    card: false,
+  };
+}
+
+// Runs `change` (which alters the side's picture) and moves the boxes the
+// user drew onto the new picture. Each box becomes the bounding box of its
+// moved corners, so it covers at least what it covered. Boxes are not cut at
+// the picture's edge: moving a corner back brings them back whole.
+function keepDrawn(s, change) {
+  const W = s.base ? s.base.width : 1, H = s.base ? s.base.height : 1;
+  const before = frameOf(s);
+  const drawn = s.rects.filter((r) => !r.field).map((r) => (before.card ? r : placeRect(s, r, W, H)));
+  change();
+  const after = frameOf(s);
+  s.rects = drawn.map((r) => {
+    const pts = [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]]
+      .map(([u, v]) => { const p = before.toPix(u, v); return after.fromPix(p.x, p.y); });
+    const x0 = Math.min(...pts.map((p) => p.x)), x1 = Math.max(...pts.map((p) => p.x));
+    const y0 = Math.min(...pts.map((p) => p.y)), y1 = Math.max(...pts.map((p) => p.y));
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0, deg: after.card ? 0 : s.fine };
+  }).filter((r) => r.w > 0 && r.h > 0);
+  buildBase(s);
+  autoBoxes(s);
 }
 
 function toGray(d) {
@@ -567,8 +620,8 @@ function findCard(s, key) {
   const t0 = performance.now();
   const k = Math.min(1, SRC_SIDE / Math.max(s.bitmap.width, s.bitmap.height));
   const c = document.createElement('canvas');
-  c.width = Math.round(s.bitmap.width * k);
-  c.height = Math.round(s.bitmap.height * k);
+  c.width = Math.max(1, Math.round(s.bitmap.width * k));
+  c.height = Math.max(1, Math.round(s.bitmap.height * k));
   const ctx = c.getContext('2d', { willReadFrequently: true });
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(s.bitmap, 0, 0, c.width, c.height);
@@ -604,16 +657,12 @@ function autoBoxes(s) {
 }
 
 // Starts the card again from new corners or a new model choice. Boxes the
-// user drew are moved onto the new card, so they keep covering the same spot
-// of the photo.
+// user drew keep covering the same spot of the photo.
 function rejudge(s, quad) {
-  const before = s.useCard && s.card ? { quad: s.card.quad, flipped: s.card.flipped } : null;
-  const drawn = s.rects.filter((r) => !r.field);
-  s.card = Card.judge(s.pix, Card.orderQuad(quad), s.key, s.choice);
-  s.useCard = true;
-  s.rects = before ? Card.carry(drawn, before, s.card) : [];
-  buildBase(s);
-  autoBoxes(s);
+  keepDrawn(s, () => {
+    s.card = Card.judge(s.pix, Card.orderQuad(quad), s.key, s.choice);
+    s.useCard = true;
+  });
 }
 
 function cardStatus(s) {
@@ -626,6 +675,7 @@ function cardStatus(s) {
   const parts = [t(state.profile === 'custom' ? 'cardFoundCustom' : 'cardFound')(model, sideName)];
   if (c.side !== s.key) parts.push(t('cardSideSwap')(sideName));
   if (c.unsure || !c.confident) parts.push(t('cardUnsure'));
+  if (state.profile === 'hotel' && c.side === 'front') parts.push(t('cardRental'));
   parts.push(t('cardCheck'));
   return parts.join(' ');
 }
@@ -843,7 +893,9 @@ function compose(s, ctx, W, H, draft) {
   ctx.fillStyle = '#000';
   for (const r0 of s.rects) {
     const r = placeRect(s, r0, s.base.width, s.base.height);
-    ctx.fillRect(r.x * W, r.y * H, r.w * W, r.h * H);
+    // Whole pixels, rounded outwards: a box never leaves a half-covered edge.
+    const x0 = Math.floor(r.x * W), y0 = Math.floor(r.y * H);
+    ctx.fillRect(x0, y0, Math.ceil((r.x + r.w) * W) - x0, Math.ceil((r.y + r.h) * H) - y0);
   }
   drawWatermark(ctx, W, H);
   if (draft) {
@@ -986,9 +1038,10 @@ function updateButtons() {
   $('undo').disabled = !s.rects.length;
   $('clear').disabled = !s.rects.length;
   $('rotate').disabled = !s.base;
-  $('dl-front').disabled = !state.sides.front.base;
-  $('dl-back').disabled = !state.sides.back.base;
-  $('dl-pdf').disabled = !state.sides.front.base && !state.sides.back.base;
+  const busy = state.loading > 0;
+  $('dl-front').disabled = busy || !state.sides.front.base;
+  $('dl-back').disabled = busy || !state.sides.back.base;
+  $('dl-pdf').disabled = busy || (!state.sides.front.base && !state.sides.back.base);
   for (const k of ['front', 'back']) $(`tab-${k}`).disabled = !state.sides[k].base;
 }
 
@@ -1080,7 +1133,11 @@ function wireCanvas() {
 }
 
 // ---------- watermark controls ----------
-function updateWmText() { $('wm-text').textContent = wmText(); }
+function updateWmText() {
+  $('wm-text').textContent = wmText();
+  const names = [fileName('', '.pdf'), fileName(t('sideFront'), '.jpg'), fileName(t('sideBack'), '.jpg')];
+  $('save-as').textContent = t('saveAs')(names.join(', '));
+}
 
 function wireWatermark() {
   const bind = (id, key, parse) => {
@@ -1120,18 +1177,22 @@ async function toJpeg(canvas) {
 // carries no metadata in any browser. APP0 (JFIF) only says how to read the
 // pixels, so it stays.
 function stripJpegMetadata(b) {
-  if (b[0] !== 0xff || b[1] !== 0xd8) return b;
+  // Anything other than a well-formed JPEG up to its image data is refused,
+  // rather than passed on unchecked.
+  const bad = () => { throw new Error(t('errExport')); };
+  if (b[0] !== 0xff || b[1] !== 0xd8) bad();
   const keep = [b.subarray(0, 2)];
   let i = 2;
   while (i + 4 <= b.length && b[i] === 0xff) {
     const marker = b[i + 1];
     if (marker === 0xda) break; // start of scan: the rest is image data
     const end = i + 2 + ((b[i + 2] << 8) | b[i + 3]);
-    if (end > b.length) return b; // malformed: leave it as the browser wrote it
+    if (end > b.length) bad();
     const isMetadata = (marker >= 0xe1 && marker <= 0xef) || marker === 0xfe;
     if (!isMetadata) keep.push(b.subarray(i, end));
     i = end;
   }
+  if (b[i] !== 0xff || b[i + 1] !== 0xda) bad();
   keep.push(b.subarray(i));
   const out = new Uint8Array(keep.reduce((n, p) => n + p.length, 0));
   let o = 0;
@@ -1205,29 +1266,32 @@ function save(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
+// Both exports take everything they need (pictures, boxes, file name) before
+// the first wait, so an edit or a photo loaded meanwhile cannot mix in.
 async function exportPdf() {
+  if (state.loading) return;
   const t0 = performance.now();
+  const name = fileName('', '.pdf');
+  const canvases = ['front', 'back'].map((k) => state.sides[k]).filter((s) => s.base).map(renderSide);
+  if (!canvases.length) return;
   const images = [];
-  for (const key of ['front', 'back']) {
-    const s = state.sides[key];
-    if (!s.base) continue;
-    const c = renderSide(s);
+  for (const c of canvases) {
     const bytes = new Uint8Array(await (await toJpeg(c)).arrayBuffer());
     images.push({ bytes, w: c.width, h: c.height });
   }
-  if (!images.length) return;
   const pdf = makePdf(images);
   showTiming(performance.now() - t0);
-  save(pdf, fileName('', '.pdf'));
+  save(pdf, name);
 }
 
 async function exportJpeg(key) {
   const s = state.sides[key];
-  if (!s.base) return;
+  if (state.loading || !s.base) return;
   const t0 = performance.now();
+  const name = fileName(t(key === 'front' ? 'sideFront' : 'sideBack'), '.jpg');
   const blob = await toJpeg(renderSide(s));
   showTiming(performance.now() - t0);
-  save(blob, fileName(t(key === 'front' ? 'sideFront' : 'sideBack'), '.jpg'));
+  save(blob, name);
 }
 
 // ---------- wiring ----------
@@ -1241,17 +1305,12 @@ function init() {
   $('rotate').addEventListener('click', () => {
     const s = cur();
     if (!s.bitmap) return;
-    if (s.useCard) {
-      // The card is always landscape: turn it over, and the drawn boxes with it.
-      const before = { quad: s.card.quad, flipped: s.card.flipped };
-      s.card.flipped = !s.card.flipped;
-      s.rects = Card.carry(s.rects.filter((r) => !r.field), before, s.card);
-    } else {
-      s.rotation = (s.rotation + 90) % 360;
-      s.rects = [];
-    }
-    buildBase(s);
-    autoBoxes(s);
+    // The card is always landscape, so it is turned over; the whole photo
+    // turns by a quarter. The drawn boxes turn with it.
+    keepDrawn(s, () => {
+      if (s.useCard) s.card = { ...s.card, flipped: !s.card.flipped };
+      else s.rotation = (s.rotation + 90) % 360;
+    });
     redraw();
   });
   $('corners').addEventListener('click', startCorners);
@@ -1259,13 +1318,7 @@ function init() {
   $('whole').addEventListener('click', () => {
     const s = cur();
     if (!s.card) return;
-    // The whole photo and the card are different pictures: boxes drawn on one
-    // do not fit the other, so ask before dropping them.
-    if (s.rects.some((r) => !r.field) && !window.confirm(t('dropDrawn'))) return;
-    s.useCard = !s.useCard;
-    s.rects = [];
-    buildBase(s);
-    autoBoxes(s);
+    keepDrawn(s, () => { s.useCard = !s.useCard; });
     syncFine();
     redraw();
   });
@@ -1294,6 +1347,13 @@ function init() {
   if (location.protocol === 'file:') $('offline').hidden = true;
   applyLang(true);
   refreshNet();
+  // Inside another page (the hosted copy forbids it by header; the offline
+  // file cannot), the page refuses photos so no one can trick the user.
+  try { state.framed = window.top !== window.self; } catch (_) { state.framed = true; }
+  if (state.framed) {
+    for (const k of ['front', 'back']) $(`file-${k}`).disabled = true;
+    showError(t('errFramed'));
+  }
 }
 
 init();

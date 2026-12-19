@@ -30,17 +30,17 @@ You can check this yourself, in eight ways:
 
 1. **No server code.** The site is deployed as a Cloudflare Worker with static assets only. `wrangler.jsonc` has no `main`, so no code of ours runs on any request. Cloudflare serves the page (`index.html`, also at `/proteger-dni` as a download), its `_headers`, and three files for search engines and link previews (`robots.txt`, `sitemap.xml`, `og-image.png`). Nothing else.
 2. **No network code in the page.** All our logic is in three files, joined into one script at build time: [`src/vision.js`](src/vision.js) (image arithmetic: edges, lines, perspective), [`src/card.js`](src/card.js) (finds the card and knows where each field is) and [`src/app.js`](src/app.js) (the page). None of them ever calls `fetch`, `XMLHttpRequest`, `sendBeacon`, `WebSocket`, WebRTC or any other API that can send data, submits a form or navigates with data in a URL.
-3. **One piece of third-party code, unchanged.** To read iPhone photos (HEIC) in Chrome, Edge and Firefox, the page includes the WebAssembly build of [libheif](https://github.com/strukturag/libheif) from [libheif-js](https://github.com/catdad-experiments/libheif-js) 1.23.7, byte for byte. The version is pinned in `package.json`, and `package-lock.json` holds its npm integrity hash. The bundle carries its `.wasm` binary inside, so it never loads anything. It still contains Emscripten's generic file-loading code, which is never called here, and the CSP would block it anyway. Safari decodes HEIC on its own and does not use it.
+3. **No third-party code.** The page runs only our own script. The npm packages in `package.json` are build and test tools (Wrangler, Playwright); none of them reaches the page, and the audit fails if a runtime dependency appears. The browser decodes JPG, PNG and WebP itself. iPhone HEIC photos are not accepted: reading them took a whole HEVC decoder (libheif compiled to WebAssembly, about 2 MB), by far the largest and riskiest part of the page, so it was removed after a security review in December 2026. Convert HEIC photos to JPG first.
 4. **The browser blocks it too.** The page carries a Content-Security-Policy, both as a `<meta>` tag inside the HTML and as an HTTP header:
    - `default-src 'none'` and `connect-src 'none'`: the browser refuses every connection.
    - `form-action 'none'`: forms cannot submit.
    - `base-uri 'none'`: the base URL cannot be changed.
-   - `script-src` and `style-src` are pinned to the SHA-256 hashes of the inline code, so no other script can run, not even one injected by a proxy. `'wasm-unsafe-eval'` lets the HEIC decoder compile WebAssembly. It does not allow `eval()` or `new Function()`.
+   - `script-src` and `style-src` are pinned to the SHA-256 hashes of the inline code, so no other script can run, not even one injected by a proxy. Nothing else is allowed: no `eval()`, no `new Function()`, no WebAssembly.
 
    The `<meta>` copy keeps the downloaded file just as locked down when it is opened from disk.
 
    The header adds `frame-ancestors 'none'`, which only works as a header. There is no CSP `sandbox`: it gives the page an opaque origin, downloads become `blob:null/...` URLs and browsers save them as "null". Cookies and browser storage stay unused because the code never touches them, and the audit checks that.
-5. **The build checks itself.** `npm test` builds the page and runs [`test/audit.mjs`](test/audit.mjs). It fails if a network or storage API appears in our code, if the page loads any external resource, if the CSP loosens or no longer matches the code, if the inlined libheif bundle differs from the pinned npm package, or if a Worker script or binding is added. The browser tests in [`test/e2e`](test/e2e) then load the built page in Chromium, Firefox and WebKit, with the production headers. They fail if the page makes any request, stores anything, names a download wrong, leaves a covered area visible at any angle, fails to find and cover the CAN of a made-up card, or writes metadata into a PDF or JPG. [GitHub Actions](.github/workflows/test.yml) runs both on every pull request and every push to `main`, and prints the SHA-256 of the built page. A [daily workflow](.github/workflows/prod-check.yml) checks that production serves exactly the page built from `main`.
+5. **The build checks itself.** `npm test` builds the page and runs [`test/audit.mjs`](test/audit.mjs). It fails if a network or storage API appears in our code, if the page loads any external resource, if the CSP differs in any way from the policy it builds on its own (in the `<meta>` tag and in the header), if a runtime dependency appears, or if a Worker script or binding is added. The browser tests in [`test/e2e`](test/e2e) then load the built page in Chromium, Firefox and WebKit, with the production headers. They fail if the page makes any request, stores anything, names a download wrong, leaves a covered area visible at any angle or after any change of picture, fails to find and cover the CAN of a made-up card, or writes metadata into a PDF or JPG. Coverage is checked in the downloaded JPG and in the images inside the PDF, not only in the editor. They also open the offline copy from disk, where no header applies, and check that it blocks every request on its own and refuses to work inside another page. [GitHub Actions](.github/workflows/test.yml) runs both on every pull request and every push to `main`, and prints the SHA-256 of the built page. A [daily workflow](.github/workflows/prod-check.yml) checks that production serves exactly the page built from `main`.
 6. **The page shows it.** The top of the page shows how many network requests have happened since it loaded (it should stay at 0) and how many the CSP blocked. Further down, "How it works" explains the flow with two diagrams, and "Nothing is stored" lists what is kept where.
 7. **Compare the download with the source.** The offline copy is served as a plain download (`application/octet-stream`), so no edge feature can change it. Its SHA-256 must match the one `npm run build` prints, and the one in the CI log for the commit that is deployed:
 
@@ -62,8 +62,8 @@ The page shows these hints. The choice is yours:
 
 ## Limits
 
-- Input is images only: JPG, PNG, WebP and HEIC. PDFs are not read yet, because that would need a PDF renderer such as pdf.js.
-- The page weighs about 2 MB (about 700 KB compressed), almost all of it the HEIC decoder.
+- Input is JPG, PNG or WebP only, up to 40 MB and 50 megapixels. The page checks the first bytes of each file, whatever its name says. HEIC (iPhone) is not accepted: on the iPhone, Settings > Camera > Formats > Most Compatible saves JPG; on a Mac, Preview > File > Export converts a photo. PDFs are not read either, because that would need a PDF renderer such as pdf.js.
+- The page weighs about 150 KB.
 - Output is capped at 1600 px on the long side.
 - Finding the card works on plain, dark, wood and glare backgrounds, but often fails on a light table or on tiles (see [Automatic boxes](#automatic-boxes)). Then you mark the corners by hand, or use the whole photo.
 - The field positions come from the official images of each model, not from reading the text. A box can be a little off on a real card: the page asks you to check each one.
@@ -111,10 +111,8 @@ Cloudflare's bot JavaScript Detections are set for the whole zone and still add 
 
 ## Hosting cost
 
-Requests to static assets on Workers are free and unlimited, and no Worker code runs, so the hosting uses no Worker CPU time. Image processing runs on the visitor's device. In local tests on a Mac, preparing a 12-megapixel JPEG took about 13 ms. Decoding an iPhone HEIC of about 2,800 × 1,600 px in Chromium took about 120 ms, and exporting a two-sided PDF about 110 ms.
+Requests to static assets on Workers are free and unlimited, and no Worker code runs, so the hosting uses no Worker CPU time. Image processing runs on the visitor's device. In local tests on a Mac, preparing a 12-megapixel JPEG took about 13 ms. Exporting a two-sided PDF about 110 ms.
 
 ## License
 
 The code in this repository is under the [MIT License](LICENSE).
-
-The HEIC decoder in the built page is libheif, under LGPL-3.0. It is not stored in this repository: the build takes it from the pinned `libheif-js` npm package and inlines it unchanged as its own `<script>` block, and the page footer links to its source.

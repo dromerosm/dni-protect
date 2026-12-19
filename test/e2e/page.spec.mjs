@@ -2,7 +2,7 @@
 // (no network, nothing stored) and the main flow, in Chromium, Firefox and
 // WebKit, with the production headers.
 import { test, expect } from '@playwright/test';
-import { readFile } from 'node:fs/promises';
+import { copyFile, readFile, writeFile } from 'node:fs/promises';
 
 // Draw a synthetic "card" tilted by `deg` in the page and return it as JPEG
 // bytes. A red square marks a spot that a box must keep hidden.
@@ -52,6 +52,8 @@ async function syntheticDni(page, deg) {
       }
     }
     x.fillStyle = '#ff0000'; x.fillRect(0.84 * W, 0.86 * H, 0.1 * W, 0.05 * H);
+    // A green mark that no profile covers: it must stay visible.
+    x.fillStyle = '#00c000'; x.fillRect(0.2 * W, 0.04 * H, 0.06 * W, 0.07 * H);
     x.restore();
     const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.92));
     const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -97,6 +99,57 @@ const redPixels = (page) => page.evaluate(() => {
   let n = 0;
   for (let i = 0; i < d.length; i += 4) if (d[i] > 140 && d[i] - d[i + 1] > 70 && d[i] - d[i + 2] > 70) n++;
   return n;
+});
+
+// Red and green pixels in a downloaded image (JPG bytes), decoded by the
+// browser: what the recipient would see, not what the editor shows.
+const colours = (page, bytes) => page.evaluate(async (b64) => {
+  const bin = atob(b64); const u = new Uint8Array(bin.length);
+  for (let i = 0; i < u.length; i += 1) u[i] = bin.charCodeAt(i);
+  const bmp = await createImageBitmap(new Blob([u]));
+  const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+  const x = c.getContext('2d'); x.drawImage(bmp, 0, 0);
+  const d = x.getImageData(0, 0, c.width, c.height).data;
+  let red = 0, green = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i] > 150 && d[i + 1] < 90 && d[i + 2] < 90) red += 1;
+    if (d[i + 1] > 120 && d[i] < 90 && d[i + 2] < 90) green += 1;
+  }
+  return { red, green };
+}, bytes.toString('base64'));
+
+async function download(page, id) {
+  const [d] = await Promise.all([page.waitForEvent('download'), page.locator(id).click()]);
+  return { name: d.suggestedFilename(), bytes: await readFile(await d.path()) };
+}
+
+// The JPEG images inside a PDF written by the page.
+function pdfImages(pdf) {
+  const text = pdf.toString('latin1');
+  const out = [];
+  for (const m of text.matchAll(/\/Filter \/DCTDecode \/Length (\d+) >>\nstream\n/g)) {
+    const start = m.index + m[0].length;
+    out.push(pdf.subarray(start, start + Number(m[1])));
+  }
+  return out;
+}
+
+// Colour test setup: no grayscale, no watermark text over the marks.
+async function plainColours(page) {
+  await page.locator('#gray').uncheck();
+  for (const id of ['#wm-purpose', '#wm-recipient', '#wm-date']) await page.locator(id).fill('');
+}
+
+// The bounding box of the red mark in the editor, as fractions.
+const redBox = (page) => page.evaluate(() => {
+  const c = document.getElementById('preview');
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
+  for (let y = 0; y < c.height; y += 1) for (let x = 0; x < c.width; x += 1) {
+    const i = (y * c.width + x) * 4;
+    if (d[i] > 150 && d[i + 1] < 90 && d[i + 2] < 90) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  }
+  return { x0: x0 / c.width, y0: y0 / c.height, x1: x1 / c.width, y1: y1 / c.height };
 });
 
 test('serves the page with the locked-down CSP and makes no requests', async ({ page }) => {
@@ -384,10 +437,131 @@ test('boxes drawn by hand stay on their spot when the card is redone', async ({ 
   expect(await redPixels(page), 'turned 180°').toBe(0);
   await page.locator('#rotate').click();
   expect(await redPixels(page), 'turned back').toBe(0);
-  // Switching to the whole photo would drop the drawn box: the page asks, and
-  // nothing changes when the user says no.
-  page.once('dialog', (d) => d.dismiss());
+  // To the whole photo and back: the box follows.
+  await page.locator('#whole').click();
+  await expect(page.locator('#whole')).toHaveText('Usar solo la tarjeta');
+  expect(await redPixels(page), 'whole photo').toBe(0);
   await page.locator('#whole').click();
   await expect(page.locator('#whole')).toHaveText('Usar la foto entera');
-  expect(await redPixels(page), 'after declining').toBe(0);
+  expect(await redPixels(page), 'back on the card').toBe(0);
+  // A corner pulled in past the box, then out again: the box comes back whole.
+  for (const dir of [['ArrowLeft', 'ArrowUp'], ['ArrowRight', 'ArrowDown']]) {
+    await page.locator('#corners').click();
+    await page.keyboard.press('3');
+    for (let i = 0; i < 12; i += 1) for (const k of dir) await page.keyboard.press(`Shift+${k}`);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#corners-done')).toBeHidden();
+  }
+  expect(await redPixels(page), 'corner pulled in and out').toBe(0);
+});
+
+test('boxes drawn by hand turn with the whole photo', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#file-front').setInputFiles({ name: 'dni.jpg', mimeType: 'image/jpeg', buffer: await syntheticDni(page, 6) });
+  await expect(page.locator('#card-status')).toContainText('DNI 3.0');
+  await page.locator('#whole').click();
+  await plainColours(page);
+  const r = await redBox(page);
+  await drawBox(page, r.x0 - 0.02, r.y0 - 0.02, r.x1 + 0.02, r.y1 + 0.02);
+  expect(await redPixels(page)).toBe(0);
+  for (let turn = 1; turn <= 4; turn += 1) {
+    await page.locator('#rotate').click();
+    expect(await redPixels(page), `after ${turn * 90}°`).toBe(0);
+  }
+  // Marking the corners from the whole photo keeps the box too.
+  await page.locator('#corners').click();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#corners-done')).toBeHidden();
+  expect(await redPixels(page), 'on the card').toBe(0);
+});
+
+test('the downloaded files carry the boxes, and nothing else is hidden', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#profile-hotel').click();
+  await page.locator('#file-front').setInputFiles({ name: 'dni.jpg', mimeType: 'image/jpeg', buffer: await syntheticDni(page, -4) });
+  await expect(page.locator('#card-status')).toContainText('DNI 3.0');
+  await plainColours(page);
+  const jpg = await download(page, '#dl-front');
+  const c = await colours(page, jpg.bytes);
+  expect(c.red, 'red mark in the JPG').toBe(0);
+  expect(c.green, 'control mark in the JPG').toBeGreaterThan(500);
+  const pdf = await download(page, '#dl-pdf');
+  const images = pdfImages(pdf.bytes);
+  expect(images).toHaveLength(1);
+  const p = await colours(page, images[0]);
+  expect(p.red, 'red mark in the PDF').toBe(0);
+  expect(p.green, 'control mark in the PDF').toBeGreaterThan(500);
+});
+
+test('a photo that cannot be used leaves the current one as it was', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#file-front').setInputFiles({ name: 'dni.jpg', mimeType: 'image/jpeg', buffer: await syntheticDni(page, 3) });
+  await expect(page.locator('#card-status')).toContainText('DNI 3.0');
+  await plainColours(page);
+  await drawBox(page, 0.79, 0.81, 0.99, 0.95);   // the CAN, by hand (Custom profile)
+  expect((await colours(page, (await download(page, '#dl-front')).bytes)).red).toBe(0);
+  const png = async (w, h) => Buffer.from(await page.evaluate(async ([w, h]) => {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    c.getContext('2d').fillRect(0, 0, w, h);
+    const b = new Uint8Array(await (await new Promise((r) => c.toBlob(r, 'image/png'))).arrayBuffer());
+    let s = ''; for (const v of b) s += String.fromCharCode(v); return btoa(s);
+  }, [w, h]), 'base64');
+  const bad = [
+    { name: 'thin.png', mimeType: 'image/png', buffer: await png(6000, 1), error: 'demasiado pequeña' },
+    { name: 'broken.jpg', mimeType: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]), error: 'no es una imagen' },
+    { name: 'photo.heic', mimeType: 'image/heic', buffer: Buffer.from('\0\0\0\x18ftypheic\0\0\0\0mif1heic'), error: 'HEIC no se admiten' },
+    { name: 'scan.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n'), error: 'Si tienes un PDF' },
+    { name: 'page.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('<html><script>alert(1)</script>'), error: 'no es una imagen' },
+  ];
+  for (const f of bad) {
+    await page.locator('#file-front').setInputFiles(f);
+    await expect(page.locator('#error')).toContainText(f.error);
+    await expect(page.locator('#hint-front')).toHaveText('dni.jpg');
+    const out = await colours(page, (await download(page, '#dl-front')).bytes);
+    expect(out.red, `after ${f.name}`).toBe(0);
+    expect(out.green, `after ${f.name}`).toBeGreaterThan(500);
+  }
+});
+
+test('says what each file will be called, and keeps typed text to itself', async ({ page }) => {
+  await page.goto('/');
+  await load(page, 'front', 2);
+  await page.locator('#wm-recipient').fill('Hotel Sol');
+  await expect(page.locator('#save-as')).toContainText('DNI-hotel-sol-');
+  for (const id of ['#wm-purpose', '#wm-recipient', '#wm-date']) {
+    await expect(page.locator(id)).toHaveAttribute('spellcheck', 'false');
+    await expect(page.locator(id)).toHaveAttribute('autocomplete', 'off');
+  }
+  await page.locator('#profile-hotel').click();
+  await page.locator('#file-front').setInputFiles({ name: 'dni.jpg', mimeType: 'image/jpeg', buffer: await syntheticDni(page, 2) });
+  await expect(page.locator('#card-status')).toContainText('alquiler de coches');
+});
+
+test('the downloaded offline copy protects itself when opened from disk', async ({ page }, info) => {
+  const file = info.outputPath('proteger-dni.html');
+  await copyFile('dist/proteger-dni', file);
+  // Requests that get past the browser's checks reach the router; a request
+  // the CSP blocks never does.
+  const requests = [];
+  await page.route(/^(?!file:)/, (r) => { requests.push(r.request().url()); return r.abort(); });
+  await page.goto(`file://${file}`);
+  await expect(page.locator('#offline')).toBeHidden();
+  const tried = await page.evaluate(async () => {
+    let fetched = 'blocked';
+    try { await fetch('https://example.invalid/'); fetched = 'sent'; } catch { /* blocked */ }
+    const s = document.createElement('script'); s.textContent = 'window.__ran = 1'; document.body.appendChild(s);
+    const img = document.createElement('img'); img.setAttribute('src', 'https://example.invalid/x.png'); document.body.appendChild(img);
+    await new Promise((r) => setTimeout(r, 300));
+    return { fetched, ran: !!window.__ran };
+  });
+  expect(tried).toEqual({ fetched: 'blocked', ran: false });
+  await expect(page.locator('#blockedCount')).not.toHaveText('0');
+  expect(requests).toEqual([]);
+  // Inside another page, it refuses photos.
+  const wrapper = info.outputPath('wrapper.html');
+  await writeFile(wrapper, '<!DOCTYPE html><iframe src="proteger-dni.html" width="800" height="600"></iframe>');
+  await page.goto(`file://${wrapper}`);
+  const frame = page.frameLocator('iframe');
+  await expect(frame.locator('#error')).toContainText('dentro de otra página');
+  await expect(frame.locator('#file-front')).toBeDisabled();
 });

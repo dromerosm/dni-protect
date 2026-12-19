@@ -20,6 +20,6 @@ Only the version live at https://dni-protect.crafted4ai.com, which is built from
 ## How the promise is checked
 
 - The page's Content Security Policy blocks every connection (`connect-src 'none'`, `form-action 'none'`) and only runs scripts pinned by hash.
-- `test/audit.mjs` fails on network or storage code, external resources, a looser CSP, a changed libheif bundle or any server code.
-- The browser tests (`test/e2e`) load the page in Chromium, Firefox and WebKit and fail on any request, any stored data or metadata in the output.
+- `test/audit.mjs` fails on network or storage code, external resources, a CSP that differs from the expected one, any third-party script or any server code.
+- The browser tests (`test/e2e`) load the page in Chromium, Firefox and WebKit and fail on any request, any stored data, metadata in the output, or a covered area visible in a downloaded file. They also open the offline copy from disk.
 - A daily workflow checks that production serves exactly the page built from `main`.

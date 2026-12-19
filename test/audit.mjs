@@ -14,10 +14,7 @@ const css = readFileSync('src/style.css', 'utf8');
 const html = readFileSync('dist/index.html', 'utf8');
 const headers = readFileSync('dist/_headers', 'utf8');
 const wrangler = readFileSync('wrangler.jsonc', 'utf8');
-const heif = readFileSync('node_modules/libheif-js/libheif-wasm/libheif-bundle.js', 'utf8');
-const heifPkg = JSON.parse(readFileSync('node_modules/libheif-js/package.json', 'utf8'));
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
-const lock = JSON.parse(readFileSync('package-lock.json', 'utf8'));
 
 // 1. No network-capable API in the code (comments included, on purpose).
 const forbidden = [
@@ -26,7 +23,7 @@ const forbidden = [
   /serviceWorker/, /window\.open/, /\.submit\s*\(/, /new\s+Image\b/, /\.src\s*=/,
   /postMessage/, /localStorage/, /sessionStorage/, /indexedDB/, /document\.cookie/, /\bcaches\b/,
   /location(\.\w+)?\s*=[^=]/, /location\.(assign|replace|reload)/, /\beval\s*\(/, /new\s+Function/,
-  /https?:\/\//, /\bimport\s*\(/,
+  /https?:\/\//, /\bimport\s*\(/, /WebAssembly\s*\.\w/,
 ];
 // The only URLs allowed are the legal sources in the SOURCES table of
 // src/app.js (checked below), so the patterns run on the code without it.
@@ -36,29 +33,28 @@ for (const f of sources) {
 }
 check(!/url\s*\(|@import/.test(css), 'src/style.css loads an external resource');
 
-// 2. The only third-party code is the pinned libheif-js bundle, inlined unchanged.
-check(pkg.devDependencies['libheif-js'] === heifPkg.version, 'libheif-js is not pinned to the installed version');
-const lockEntry = lock.packages && lock.packages['node_modules/libheif-js'];
-check(lockEntry && lockEntry.version === heifPkg.version && /^sha512-/.test(lockEntry.integrity || ''), 'libheif-js missing from package-lock.json or without integrity');
+// 2. No third-party code: the page runs only our own script. Nothing from npm
+// reaches the page (the dependencies are build and test tools only).
+check(!pkg.dependencies, 'package.json has runtime dependencies');
 const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/gi)].map((m) => m[1]);
-check((html.match(/<script>/gi) || []).length === 2, 'dist/index.html must have exactly two inline <script> blocks');
+check((html.match(/<script>/gi) || []).length === 1, 'dist/index.html must have exactly one inline <script> block');
 // The only other <script> is one JSON-LD data block for search engines. Browsers
 // never run data blocks, and it must parse as plain JSON.
 const dataBlocks = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/gi)];
-check((html.match(/<script/gi) || []).length === 3 && dataBlocks.length === 1, 'dist/index.html must have two code scripts and one JSON-LD block, nothing else');
+check((html.match(/<script/gi) || []).length === 2 && dataBlocks.length === 1, 'dist/index.html must have one code script and one JSON-LD block, nothing else');
 let ld = null;
 try { ld = JSON.parse(dataBlocks[0][1]); } catch { /* reported below */ }
 check(ld && ld['@type'] === 'WebApplication' && !/<|\bfunction\b|=>/.test(dataBlocks[0][1]), 'the JSON-LD block is not plain WebApplication data');
-check(scripts[0] === heif, 'first <script> is not the unchanged libheif-js bundle');
-check(scripts[1] === js, 'second <script> is not src/vision.js + src/card.js + src/app.js');
+check(scripts[0] === js, 'the <script> is not src/vision.js + src/card.js + src/app.js');
+check(!/WebAssembly\s*\.\w/.test(html), 'dist/index.html uses the WebAssembly API');
 
-// 3. The built page (outside the vendor bundle) loads nothing from anywhere.
-const own = html.replace(heif, '');
+// 3. The built page loads nothing from anywhere.
+const own = html;
 check(!/\ssrc\s*=/.test(own), 'dist/index.html has a src= attribute');
 const urls = own.replace(/http:\/\/www\.w3\.org\/2000\/svg/g, '').match(/https?:\/\/[^\s"'<>)]+/g) || [];
 // Metadata URLs: read by search engines and link previews, never fetched by the page.
 const metaLinks = ['https://dni-protect.crafted4ai.com/', 'https://dni-protect.crafted4ai.com/og-image.png', 'https://schema.org'];
-const allowedLinks = [...metaLinks, 'https://github.com/catdad-experiments/libheif-js', 'https://github.com/strukturag/libheif', 'https://github.com/dromerosm/dni-protect', 'https://dni-protect.crafted4ai.com/proteger-dni', 'https://crafted4ai.com/'];
+const allowedLinks = [...metaLinks, 'https://github.com/dromerosm/dni-protect', 'https://dni-protect.crafted4ai.com/proteger-dni', 'https://crafted4ai.com/'];
 // Legal sources cited by the recipient profiles: plain links that open in a new
 // tab (so the photo in this tab is not lost) and send no referrer.
 const legalLinks = [
@@ -90,21 +86,38 @@ for (const m of own.matchAll(/<link ([^>]*)>/g)) check(/^rel="(canonical|alterna
 check(!/<form/i.test(html), 'dist/index.html contains a <form>');
 check(!/<(iframe|object|embed|link\s+rel=["']?(preload|prefetch|preconnect|dns-prefetch|stylesheet))/i.test(html), 'dist/index.html loads extra resources');
 
-// 4. The CSP blocks every connection and pins the inline code by hash.
-const meta = html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/);
-check(meta, 'dist/index.html has no meta CSP');
-const hash = (s) => `'sha256-${createHash('sha256').update(s, 'utf8').digest('base64')}'`;
-for (const policy of [meta && meta[1], (headers.match(/Content-Security-Policy: (.+)/) || [])[1]]) {
-  check(policy, 'missing CSP');
-  if (!policy) continue;
-  for (const d of ["default-src 'none'", "connect-src 'none'", "form-action 'none'", "base-uri 'none'"]) {
-    check(policy.includes(d), `CSP lacks ${d}`);
-  }
-  check(policy.includes(`script-src ${hash(heif)} ${hash(js)} 'wasm-unsafe-eval'`), 'CSP script-src is not exactly the two script hashes plus wasm-unsafe-eval');
-  check(policy.includes(`style-src ${hash(css)}`), 'CSP style hash does not match src/style.css');
-  check(!/unsafe-inline|'unsafe-eval'|unsafe-hashes|\*/.test(policy), 'CSP has a wildcard, unsafe-inline, unsafe-eval or unsafe-hashes');
+// 4. The CSP blocks every connection and pins the inline code by hash. It is
+// built here on its own, directive by directive, and must match exactly: in
+// the <meta> tag (the only protection of the downloaded file) and in the
+// header of every hosted page, which adds frame-ancestors.
+const hash = (x) => `'sha256-${createHash('sha256').update(x, 'utf8').digest('base64')}'`;
+const expectedCsp = [
+  "default-src 'none'",
+  `script-src ${hash(js)}`,
+  `style-src ${hash(css)}`,
+  'img-src data: blob:',
+  "connect-src 'none'",
+  "form-action 'none'",
+  "base-uri 'none'",
+].join('; ');
+const metas = [...html.matchAll(/<meta http-equiv="([^"]+)" content="([^"]*)"/gi)];
+check(metas.length === 1 && metas[0][1] === 'Content-Security-Policy', 'dist/index.html must have exactly one http-equiv meta, the CSP');
+check(metas[0] && metas[0][2] === expectedCsp, 'the meta CSP is not exactly the expected policy');
+check(metas[0] && html.indexOf(metas[0][0]) < html.search(/<script|<style|<link/i), 'the meta CSP does not come before every script, style and link');
+// _headers: blocks of "route" followed by indented "Name: value" lines.
+const routes = {};
+let route = null;
+for (const line of headers.split('\n')) {
+  if (/^\S/.test(line)) { route = line.trim(); check(!routes[route], `route ${route} appears twice in _headers`); routes[route] = []; continue; }
+  if (route && line.trim()) routes[route].push(line.trim());
 }
-check(headers.includes("frame-ancestors 'none'"), "_headers lacks frame-ancestors 'none'");
+const all = routes['/*'] || [];
+const cspHeaders = all.filter((l) => /^Content-Security-Policy:/i.test(l));
+check(cspHeaders.length === 1 && cspHeaders[0] === `Content-Security-Policy: ${expectedCsp}; frame-ancestors 'none'`, 'the /* CSP header is not exactly the expected policy plus frame-ancestors');
+check(!Object.entries(routes).some(([r, ls]) => r !== '/*' && ls.some((l) => /Content-Security-Policy/i.test(l))), 'a route other than /* sets its own CSP');
+for (const h of ['Referrer-Policy: no-referrer', 'X-Content-Type-Options: nosniff', 'Cross-Origin-Opener-Policy: same-origin']) {
+  check(all.includes(h), `/* lacks ${h}`);
+}
 // A CSP sandbox gives the page an opaque origin and breaks download file names
 // (blob:null/... URLs); keep it out.
 check(!/Content-Security-Policy: [^\n]*\bsandbox\b/.test(headers), 'CSP header must not sandbox the page: downloads lose their file name');

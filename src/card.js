@@ -427,22 +427,18 @@ const Card = (() => {
     return [{ x: x0, y: y0 }, { x: x0 + cw, y: y0 }, { x: x0 + cw, y: y0 + ch }, { x: x0, y: y0 + ch }];
   }
 
-  // Moves boxes drawn on one rectified card (`from`: its quad and way up) onto
-  // another (`to`), through the photo. Each box becomes the bounding box of
-  // its moved corners, so it still covers all it covered. Boxes are card
-  // fractions { x, y, w, h }; any other keys are kept.
-  function carry(rects, from, to) {
+  // Maps between the rectified card (fractions u, v of its width and height,
+  // for a card { quad, flipped }) and the photo the quad was found in
+  // (pixels of that photo). app.js uses them to move boxes the user drew
+  // whenever the card's corners, its way up or the mode change.
+  function fromCard(card, u, v) {
     const W = 1000; const H = W / CARD_RATIO;
-    const A = toPhoto(cornersOf(from.quad, from.flipped), W, H);
-    const B = V.perspective(cornersOf(to.quad, to.flipped), flatCorners(W, H));
-    const clip = (v) => Math.min(1, Math.max(0, v));
-    return rects.map((r) => {
-      const pts = [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]]
-        .map(([u, v]) => { const p = V.apply(A, u * W, v * H); const q = V.apply(B, p.x, p.y); return { x: q.x / W, y: q.y / H }; });
-      const x0 = clip(Math.min(...pts.map((p) => p.x))); const x1 = clip(Math.max(...pts.map((p) => p.x)));
-      const y0 = clip(Math.min(...pts.map((p) => p.y))); const y1 = clip(Math.max(...pts.map((p) => p.y)));
-      return { ...r, x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
-    }).filter((r) => r.w > 0 && r.h > 0);
+    return V.apply(toPhoto(cornersOf(card.quad, card.flipped), W, H), u * W, v * H);
+  }
+  function toCard(card, x, y) {
+    const W = 1000; const H = W / CARD_RATIO;
+    const q = V.apply(V.perspective(cornersOf(card.quad, card.flipped), flatCorners(W, H)), x, y);
+    return { x: q.x / W, y: q.y / H };
   }
 
   // Boxes to cover for a profile, as card fractions with a margin, clipped
@@ -458,5 +454,5 @@ const Card = (() => {
     });
   }
 
-  return { CARD_RATIO, find, judge, rectify, boxes, carry, defaultQuad, orderQuad, cornersOf, MODELS: Object.keys(LAYOUTS) };
+  return { CARD_RATIO, find, judge, rectify, boxes, fromCard, toCard, defaultQuad, orderQuad, cornersOf, MODELS: Object.keys(LAYOUTS) };
 })();
