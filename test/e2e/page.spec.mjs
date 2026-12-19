@@ -901,3 +901,30 @@ test('a thin box is kept, and a load warning survives a corner mistake', async (
   await page.locator('#corners-cancel').click();
   await expect(page.locator('#error')).toHaveText(warning);
 });
+
+test('a small box on a small photo is kept, and each side keeps its own warning', async ({ page }) => {
+  await page.goto('/');
+  const png = await page.evaluate(async () => {
+    const c = document.createElement('canvas'); c.width = 320; c.height = 200;
+    const x = c.getContext('2d'); x.fillStyle = '#ddd'; x.fillRect(0, 0, 320, 200); x.fillStyle = '#ff0000'; x.fillRect(159, 99, 2, 2);
+    const b = await new Promise((r) => c.toBlob(r, 'image/png'));
+    const u = new Uint8Array(await b.arrayBuffer()); let s = ''; for (const v of u) s += String.fromCharCode(v); return btoa(s);
+  });
+  await page.locator('#file-front').setInputFiles({ name: 'small.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  await expect(page.locator('#hint-front')).toHaveText('small.png');
+  await wholePhoto(page);
+  await plainColours(page);
+  await page.locator('#preview').scrollIntoViewIfNeeded();
+  const r = await page.locator('#preview').boundingBox();
+  // From one corner of the 2x2 mark to the other: a few screen pixels.
+  await page.mouse.move(r.x + r.width * (159 / 320), r.y + r.height * (99 / 200));
+  await page.mouse.down();
+  await page.mouse.move(r.x + r.width * (161 / 320), r.y + r.height * (101 / 200), { steps: 3 });
+  await page.mouse.up();
+  expect((await colours(page, (await download(page, '#dl-front')).bytes)).red).toBe(0);
+  // A failed replacement on the front, then a good back: the front warning stays.
+  await page.locator('#file-front').setInputFiles({ name: 'broken.jpg', mimeType: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 2]) });
+  const warning = await page.locator('#error').textContent();
+  await load(page, 'back', 2);
+  await expect(page.locator('#error')).toHaveText(warning);
+});

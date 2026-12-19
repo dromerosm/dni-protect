@@ -497,11 +497,13 @@ async function imageSize(file, kind, alive = () => true) {
 // One message line. A message about the corners being edited is cleared only
 // by the corner actions, and only clears its own kind: a warning about a
 // photo that failed to load stays until the next load.
-const messages = { load: '', corners: '' };
-function showError(msg, kind = 'load') {
-  if (kind === 'load') { messages.load = msg || ''; messages.corners = ''; }
-  else messages.corners = msg || '';
-  const text = [messages.load, messages.corners].filter(Boolean).join(' ');
+// One message line, built from separate messages: each side's load warning,
+// the corner editor's, and any other. Each is replaced or cleared only by its
+// own source, so a warning about one side survives work on the other.
+const messages = { front: '', back: '', corners: '', other: '' };
+function showError(msg, kind = 'other') {
+  messages[kind] = msg || '';
+  const text = ['front', 'back', 'other', 'corners'].map((k) => messages[k]).filter(Boolean).join(' ');
   const el = $('error');
   el.textContent = text;
   el.hidden = !text;
@@ -511,7 +513,8 @@ function clearCornerError() { showError('', 'corners'); }
 const loads = { front: 0, back: 0 };
 
 async function loadFile(key, file) {
-  showError('');
+  showError('', key);
+  showError('', 'other');
   if (!file || state.framed) return;
   const gen = ++loads[key];   // a later file for this side replaces this one
   state.loading += 1;
@@ -519,7 +522,7 @@ async function loadFile(key, file) {
   try {
     await readSide(key, file, gen);
   } catch (_) {
-    if (gen === loads[key]) showError(t('errFormat'));
+    if (gen === loads[key]) showError(t('errFormat'), key);
   } finally {
     state.loading -= 1;
     updateButtons();
@@ -533,7 +536,7 @@ async function readSide(key, file, gen) {
   const tLoad = performance.now();
   // Only the latest selection for this side may report or change anything.
   const current = () => gen === loads[key];
-  const fail = (msg) => { if (current()) showError(t(msg)); };
+  const fail = (msg) => { if (current()) showError(t(msg), key); };
   const kind = await sniff(file);
   if (!current()) return;
   if (kind === 'pdf') { fail('errPdf'); return; }
@@ -690,7 +693,7 @@ function keepDrawn(s, change, msg = 'errRebuild') {
     return true;
   } catch (_) {
     Object.assign(s, saved);
-    showError(t(msg), msg === 'errCorners' ? 'corners' : 'load');
+    showError(t(msg), msg === 'errCorners' ? 'corners' : 'other');
     return false;
   }
 }
@@ -1291,10 +1294,12 @@ function wireCanvas() {
     // The box goes to the side it was drawn on, and only if that photo is
     // still the one loaded (a new photo replaces the side object).
     const live = side === state.sides.front || side === state.sides.back;
-    // A tap (under 3 pixels both ways) is not a box. Anything larger is kept,
-    // at least 3 pixels thick, so a thin box over one line is never lost.
+    // A tap (under 3 screen pixels both ways) is not a box. Any real drag is
+    // kept as drawn, made at least 3 image pixels thick, so a small or thin
+    // box is never lost.
     const W = side.base ? side.base.width : 1, H = side.base ? side.base.height : 1;
-    if (commit && live && (r.w * W >= 3 || r.h * H >= 3)) {
+    const rc = c.getBoundingClientRect();
+    if (commit && live && (r.w * rc.width >= 3 || r.h * rc.height >= 3)) {
       const mw = 3 / W, mh = 3 / H;
       const w = Math.max(r.w, mw), h = Math.max(r.h, mh);
       const box = { x: Math.max(0, Math.min(1 - w, r.x - (w - r.w) / 2)), y: Math.max(0, Math.min(1 - h, r.y - (h - r.h) / 2)), w, h, deg: side.fine };
