@@ -503,7 +503,7 @@ async function imageSize(file, kind, alive = () => true) {
 const messages = { front: '', back: '', other: '', cornersfront: '', cornersback: '' };
 function showError(msg, kind = 'other') {
   messages[kind] = msg || '';
-  const text = ['front', 'back', 'other', 'cornersfront', 'cornersback'].map((k) => messages[k]).filter(Boolean).join(' ');
+  const text = [...new Set(['front', 'back', 'other', 'cornersfront', 'cornersback'].map((k) => messages[k]).filter(Boolean))].join(' ');
   const el = $('error');
   el.textContent = text;
   el.hidden = !text;
