@@ -500,15 +500,15 @@ async function imageSize(file, kind, alive = () => true) {
 // One message line, built from separate messages: each side's load warning,
 // the corner editor's, and any other. Each is replaced or cleared only by its
 // own source, so a warning about one side survives work on the other.
-const messages = { front: '', back: '', corners: '', other: '' };
+const messages = { front: '', back: '', other: '', cornersfront: '', cornersback: '' };
 function showError(msg, kind = 'other') {
   messages[kind] = msg || '';
-  const text = ['front', 'back', 'other', 'corners'].map((k) => messages[k]).filter(Boolean).join(' ');
+  const text = ['front', 'back', 'other', 'cornersfront', 'cornersback'].map((k) => messages[k]).filter(Boolean).join(' ');
   const el = $('error');
   el.textContent = text;
   el.hidden = !text;
 }
-function clearCornerError() { showError('', 'corners'); }
+function clearCornerError(key = state.active) { showError('', `corners${key}`); }
 
 const loads = { front: 0, back: 0 };
 
@@ -578,7 +578,7 @@ async function readSide(key, file, gen) {
   // dropped: it belongs to the old picture.
   if (state.drag && state.drag.side === old) { state.drag = null; updateButtons(); }
   if (state.active === key) state.corner = null;
-  if (old.edit) showError('', 'corners');   // its corner editor goes with it
+  if (old.edit) clearCornerError(key);   // its corner editor goes with it
   state.sides[key] = n;
   if (old.bitmap) old.bitmap.close();
   $(`hint-${key}`).textContent = file.name;
@@ -694,7 +694,7 @@ function keepDrawn(s, change, msg = 'errRebuild') {
     return true;
   } catch (_) {
     Object.assign(s, saved);
-    showError(t(msg), msg === 'errCorners' ? 'corners' : 'other');
+    showError(t(msg), msg === 'errCorners' ? `corners${s.key}` : 'other');
     return false;
   }
 }
@@ -1163,7 +1163,7 @@ function finishCorners() {
   if (!s.edit || held()) return;
   const q = s.edit;
   // Corners that do not make a card stay in edit mode; nothing changes.
-  if (!goodQuad(s, q)) { showError(t('errCorners'), 'corners'); redraw(); return; }
+  if (!goodQuad(s, q)) { showError(t('errCorners'), `corners${s.key}`); redraw(); return; }
   s.edit = null;
   state.corner = null;
   if (!rejudge(s, q, 'errCorners')) s.edit = q;

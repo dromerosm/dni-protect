@@ -902,11 +902,11 @@ test('a thin box is kept, and a load warning survives a corner mistake', async (
   await expect(page.locator('#error')).toHaveText(warning);
 });
 
-test('a small box on a small photo is kept, and each side keeps its own warning', async ({ page }) => {
+test('a box under 3 screen pixels is kept, and each side keeps its own warning', async ({ page }) => {
   await page.goto('/');
   const png = await page.evaluate(async () => {
-    const c = document.createElement('canvas'); c.width = 320; c.height = 200;
-    const x = c.getContext('2d'); x.fillStyle = '#ddd'; x.fillRect(0, 0, 320, 200); x.fillStyle = '#ff0000'; x.fillRect(158, 98, 4, 4);
+    const c = document.createElement('canvas'); c.width = 1600; c.height = 1000;
+    const x = c.getContext('2d'); x.fillStyle = '#ddd'; x.fillRect(0, 0, 1600, 1000); x.fillStyle = '#ff0000'; x.fillRect(798, 498, 4, 4);
     const b = await new Promise((r) => c.toBlob(r, 'image/png'));
     const u = new Uint8Array(await b.arrayBuffer()); let s = ''; for (const v of u) s += String.fromCharCode(v); return btoa(s);
   });
@@ -918,10 +918,11 @@ test('a small box on a small photo is kept, and each side keeps its own warning'
   expect((await colours(page, (await download(page, '#dl-front')).bytes)).red).toBeGreaterThan(0);
   await page.locator('#preview').scrollIntoViewIfNeeded();
   const r = await page.locator('#preview').boundingBox();
-  // From one corner of the 2x2 mark to the other: a few screen pixels.
-  await page.mouse.move(r.x + r.width * (158 / 320), r.y + r.height * (98 / 200));
+  // From one corner of the 4x4 mark to the other: under 3 screen pixels.
+  expect(r.width).toBeGreaterThan(400);
+  await page.mouse.move(r.x + r.width * (798 / 1600), r.y + r.height * (498 / 1000));
   await page.mouse.down();
-  await page.mouse.move(r.x + r.width * (162 / 320), r.y + r.height * (102 / 200), { steps: 3 });
+  await page.mouse.move(r.x + r.width * (802 / 1600), r.y + r.height * (502 / 1000), { steps: 3 });
   await page.mouse.up();
   expect((await colours(page, (await download(page, '#dl-front')).bytes)).red).toBe(0);
   // A failed replacement on the front, then a good back: the front warning stays.
