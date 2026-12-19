@@ -872,3 +872,32 @@ test('profiles cannot change while a box is held, and a failed load stays report
   await page.locator('#corners-done').click();
   await expect(page.locator('#error')).toHaveText(warning);
 });
+
+test('a thin box is kept, and a load warning survives a corner mistake', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#file-front').setInputFiles({ name: 'dni.jpg', mimeType: 'image/jpeg', buffer: await syntheticDni(page, 3) });
+  await expect(page.locator('#card-status')).toContainText('DNI 3.0');
+  await plainColours(page);
+  // A box one pixel wide on screen, the whole height of the CAN.
+  await page.locator('#preview').scrollIntoViewIfNeeded();
+  const r = await page.locator('#preview').boundingBox();
+  await page.mouse.move(r.x + r.width * 0.9, r.y + r.height * 0.8);
+  await page.mouse.down();
+  await page.mouse.move(r.x + r.width * 0.9 + 1, r.y + r.height * 0.96, { steps: 3 });
+  await page.mouse.up();
+  await expect(page.locator('#undo')).toBeEnabled();
+  // A broken replacement, then corners that do not make a card, then Cancel.
+  await page.locator('#file-front').setInputFiles({ name: 'broken.jpg', mimeType: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 2]) });
+  const warning = await page.locator('#error').textContent();
+  expect(warning.length).toBeGreaterThan(5);
+  await page.locator('#corners').click();
+  for (const k of ['1', '2', '3', '4']) {
+    await page.keyboard.press(k);
+    for (let i = 0; i < 150; i += 1) await page.keyboard.press('Shift+ArrowLeft');
+  }
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#error')).toContainText(warning);
+  await expect(page.locator('#error')).toContainText('no forman una tarjeta');
+  await page.locator('#corners-cancel').click();
+  await expect(page.locator('#error')).toHaveText(warning);
+});

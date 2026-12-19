@@ -497,14 +497,16 @@ async function imageSize(file, kind, alive = () => true) {
 // One message line. A message about the corners being edited is cleared only
 // by the corner actions, and only clears its own kind: a warning about a
 // photo that failed to load stays until the next load.
-let errorKind = '';
+const messages = { load: '', corners: '' };
 function showError(msg, kind = 'load') {
+  if (kind === 'load') { messages.load = msg || ''; messages.corners = ''; }
+  else messages.corners = msg || '';
+  const text = [messages.load, messages.corners].filter(Boolean).join(' ');
   const el = $('error');
-  el.textContent = msg || '';
-  el.hidden = !msg;
-  errorKind = msg ? kind : '';
+  el.textContent = text;
+  el.hidden = !text;
 }
-function clearCornerError() { if (errorKind === 'corners') showError(''); }
+function clearCornerError() { showError('', 'corners'); }
 
 const loads = { front: 0, back: 0 };
 
@@ -1289,8 +1291,13 @@ function wireCanvas() {
     // The box goes to the side it was drawn on, and only if that photo is
     // still the one loaded (a new photo replaces the side object).
     const live = side === state.sides.front || side === state.sides.back;
-    if (commit && live && r.w > 0.004 && r.h > 0.004) {
-      const box = { x: r.x, y: r.y, w: r.w, h: r.h, deg: side.fine };
+    // A tap (under 3 pixels both ways) is not a box. Anything larger is kept,
+    // at least 3 pixels thick, so a thin box over one line is never lost.
+    const W = side.base ? side.base.width : 1, H = side.base ? side.base.height : 1;
+    if (commit && live && (r.w * W >= 3 || r.h * H >= 3)) {
+      const mw = 3 / W, mh = 3 / H;
+      const w = Math.max(r.w, mw), h = Math.max(r.h, mh);
+      const box = { x: Math.max(0, Math.min(1 - w, r.x - (w - r.w) / 2)), y: Math.max(0, Math.min(1 - h, r.y - (h - r.h) / 2)), w, h, deg: side.fine };
       side.rects.push({ ...box, photo: photoCorners(side, box) });
     }
     updateButtons();
