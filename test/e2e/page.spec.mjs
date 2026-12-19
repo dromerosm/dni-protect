@@ -581,6 +581,11 @@ test('corners that do not make a card change nothing', async ({ page }) => {
   await page.keyboard.press('Enter');
   await expect(page.locator('#error')).toContainText('no forman una tarjeta');
   await expect(page.locator('#corners-done')).toBeVisible();
+  // Nothing can be downloaded while the outline shown is not applied.
+  await expect(page.locator('#dl-front')).toBeDisabled();
+  await expect(page.locator('#dl-pdf')).toBeDisabled();
+  await page.locator('#corners-cancel').click();
+  await expect(page.locator('#corners-done')).toBeHidden();
   const out = await colours(page, (await download(page, '#dl-front')).bytes);
   expect(out.red).toBe(0);
   expect(out.green).toBeGreaterThan(500);
@@ -790,4 +795,28 @@ test('downloads wait until a box being drawn is finished', async ({ page }) => {
   await expect(page.locator('#dl-pdf')).toBeDisabled();
   await page.mouse.up();
   await expect(page.locator('#dl-front')).toBeEnabled();
+});
+
+test('a second finger cannot end the first one\'s box, or switch sides', async ({ page }) => {
+  await page.goto('/');
+  await load(page, 'front', 2);
+  await load(page, 'back', 3);
+  await page.locator('#tab-front').click();
+  await page.locator('#preview').scrollIntoViewIfNeeded();
+  const r = await page.locator('#preview').boundingBox();
+  const at = (u, v) => ({ clientX: r.x + r.width * u, clientY: r.y + r.height * v, bubbles: true, isPrimary: false, pointerType: 'touch', button: 0 });
+  await page.evaluate(([a, b, c]) => {
+    const el = document.getElementById('preview');
+    el.dispatchEvent(new PointerEvent('pointerdown', { ...a, pointerId: 1, isPrimary: true }));
+    el.dispatchEvent(new PointerEvent('pointermove', { ...b, pointerId: 1, isPrimary: true }));
+    el.dispatchEvent(new PointerEvent('pointerdown', { ...c, pointerId: 2 }));
+    el.dispatchEvent(new PointerEvent('pointerup', { ...c, pointerId: 2 }));
+  }, [at(0.3, 0.3), at(0.6, 0.6), at(0.8, 0.2)]);
+  await expect(page.locator('#dl-front')).toBeDisabled();
+  await expect(page.locator('#tab-back')).toBeDisabled();
+  await page.evaluate((b) => {
+    document.getElementById('preview').dispatchEvent(new PointerEvent('pointerup', { ...b, pointerId: 1, isPrimary: true }));
+  }, at(0.6, 0.6));
+  await expect(page.locator('#dl-front')).toBeEnabled();
+  await expect(page.locator('#undo')).toBeEnabled();
 });

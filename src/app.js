@@ -29,7 +29,7 @@ const I18N = {
         note: 'Elige tú qué tachar y cómo es la marca de agua.',
         cover: [
           'El CAN: 6 dígitos abajo a la derecha del anverso. Permite leer el chip por NFC.',
-          'El número de soporte (anverso). También aparece en la primera línea de la zona de lectura mecánica del reverso.',
+          'El número de soporte (anverso). En el DNI 3.0 y 4.0 está dos veces en el anverso: junto a los demás datos y grabado en láser arriba a la derecha. También aparece en la primera línea de la zona de lectura mecánica del reverso.',
           'El número de equipo (reverso).',
           'La zona de lectura mecánica repite número, nombre y fecha de nacimiento. Tacharla puede hacer que el destinatario rechace la copia: decide según lo que te pidan.',
         ],
@@ -57,7 +57,7 @@ const I18N = {
         note: 'A un casero, una empresa o un gimnasio, en general, ninguna ley les obliga a guardar una copia de tu DNI. El RGPD les exige que los datos sean «adecuados, pertinentes y limitados a lo necesario» ([RGPD, art. 5.1.c](rgpd-5)), y muchas veces basta con verlo o con apuntar el nombre y el número. Pregunta qué necesitan de verdad.',
         cover: [
           'El CAN: 6 dígitos abajo a la derecha del anverso.',
-          'El número de soporte (anverso) y el número de equipo (reverso).',
+          'El número de soporte (anverso) y el número de equipo (reverso). En el DNI 3.0 y 4.0 está dos veces en el anverso: junto a los demás datos y grabado en láser arriba a la derecha.',
           'La zona de lectura mecánica del reverso.',
           'El domicilio y el lugar de nacimiento, y los nombres de los padres si aparecen.',
         ],
@@ -92,6 +92,7 @@ const I18N = {
     corners: 'Ajustar esquinas',
     markCorners: 'Marcar esquinas',
     cornersDone: 'Listo',
+    cornersCancel: 'Cancelar',
     useWhole: 'Usar la foto entera',
     useCard: 'Usar solo la tarjeta',
     rotate180: 'Girar 180°',
@@ -157,7 +158,7 @@ const I18N = {
         note: 'You choose what to cover and how the watermark looks.',
         cover: [
           'The CAN: 6 digits at the bottom right of the front. It lets anyone read the chip over NFC.',
-          'The support number (front). It also appears in the first line of the machine-readable zone on the back.',
+          'The support number (front). On the DNI 3.0 and 4.0 it is printed twice on the front: next to the other details and laser-engraved at the top right. It also appears in the first line of the machine-readable zone on the back.',
           'The equipment number (back).',
           'The machine-readable zone repeats the number, name and date of birth. Covering it may make the recipient reject the copy: decide based on what they asked for.',
         ],
@@ -185,7 +186,7 @@ const I18N = {
         note: 'In general, no law requires a landlord, an employer or a gym to keep a copy of your ID. The GDPR says personal data must be "adequate, relevant and limited to what is necessary" ([GDPR, art. 5.1.c](rgpd-5)), and often seeing it or noting your name and number is enough. Ask what they really need.',
         cover: [
           'The CAN: 6 digits at the bottom right of the front.',
-          'The support number (front) and the equipment number (back).',
+          'The support number (front) and the equipment number (back). On the DNI 3.0 and 4.0 it is printed twice on the front: next to the other details and laser-engraved at the top right.',
           'The machine-readable zone on the back.',
           'Your address and place of birth, and your parents\' names if they appear.',
         ],
@@ -220,6 +221,7 @@ const I18N = {
     corners: 'Adjust corners',
     markCorners: 'Mark corners',
     cornersDone: 'Done',
+    cornersCancel: 'Cancel',
     useWhole: 'Use the whole photo',
     useCard: 'Use only the card',
     rotate180: 'Rotate 180°',
@@ -443,7 +445,7 @@ async function sniff(file) {
 // Width and height from the file's own header, read before the browser
 // decodes it, so an oversized image is refused without being decoded.
 // Returns null when the header cannot be read.
-async function imageSize(file, kind) {
+async function imageSize(file, kind, alive = () => true) {
   const read = async (at, n) => new Uint8Array(await file.slice(at, at + n).arrayBuffer());
   if (kind === 'png') {
     const b = await read(16, 8);
@@ -461,25 +463,28 @@ async function imageSize(file, kind) {
     return null;
   }
   // JPEG: walk the segments to the first start-of-frame marker, reading
-  // the file in 64 KB blocks (fill bytes are skipped in memory).
-  let blockAt = -1, block = null;
-  const byte = async (at) => {
-    if (!block || at < blockAt || at >= blockAt + block.length) { blockAt = at; block = await read(at, 65536); }
-    return at < blockAt + block.length ? block[at - blockAt] : -1;
+  // the file in 64 KB blocks; fill bytes are skipped in memory. The walk
+  // only moves forward, so it ends at the end of the file (at most 40 MB),
+  // and it stops as soon as a newer photo is chosen for this side.
+  let blockAt = 0, block = new Uint8Array(0);
+  const fetchAt = async (at) => {
+    if (!alive()) throw new Error('superseded');
+    blockAt = at; block = await read(at, 65536);
   };
+  const has = (at, n) => at >= blockAt && at + n <= blockAt + block.length;
   let at = 2;
-  for (let n = 0; n < 100000 && at + 4 <= file.size; n += 1) {
-    if (await byte(at) !== 0xff) return null;
-    let m = await byte(at + 1);
-    while (m === 0xff) { at += 1; m = await byte(at + 1); }   // fill bytes
-    if (m < 0) return null;
-    const h = [];
-    for (let k = 2; k < 9; k += 1) h.push(await byte(at + k));
+  while (at + 4 <= file.size) {
+    if (!has(at, 2)) await fetchAt(at);
+    if (block[at - blockAt] !== 0xff) return null;
+    if (block[at + 1 - blockAt] === 0xff) { at += 1; continue; }   // fill byte
+    if (!has(at, 9)) { await fetchAt(at); if (!has(at, 4)) return null; }
+    const b = (k) => block[at + k - blockAt];
+    const m = b(1);
     if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) {
-      return h[6] >= 0 ? { w: (h[5] << 8) | h[6], h: (h[3] << 8) | h[4] } : null;
+      return has(at, 9) ? { w: (b(7) << 8) | b(8), h: (b(5) << 8) | b(6) } : null;
     }
-    const len = (h[0] << 8) | h[1];
-    if (h[1] < 0 || len < 2) return null;
+    const len = (b(2) << 8) | b(3);
+    if (len < 2) return null;
     at += 2 + len;
   }
   return null;
@@ -524,7 +529,7 @@ async function readSide(key, file, gen) {
   if (kind === 'heic') { fail('errHeic'); return; }
   if (!kind) { fail('errFormat'); return; }
   if (file.size > MAX_FILE_BYTES) { fail('errTooBig'); return; }
-  const size = await imageSize(file, kind);
+  const size = await imageSize(file, kind, current);
   if (!current()) return;
   if (!size) { fail('errFormat'); return; }
   if (size.w * size.h > MAX_PIXELS) { fail('errTooBig'); return; }
@@ -810,6 +815,7 @@ function syncCardTools() {
   $('corners').hidden = editing || !s.bitmap;
   $('corners').textContent = t(s.card ? 'corners' : 'markCorners');
   $('corners-done').hidden = !editing;
+  $('corners-cancel').hidden = !editing;
   $('whole').hidden = editing || !s.card;
   $('whole').textContent = t(s.useCard ? 'useWhole' : 'useCard');
   $('model-box').hidden = editing || !s.useCard;
@@ -1128,6 +1134,16 @@ function startCorners() {
   $('preview').focus({ preventScroll: true });
 }
 
+// Leaves corner editing without changing anything.
+function cancelCorners() {
+  const s = cur();
+  if (!s.edit) return;
+  s.edit = null;
+  state.corner = null;
+  showError('');
+  redraw();
+}
+
 function finishCorners() {
   const s = cur();
   if (!s.edit) return;
@@ -1153,6 +1169,7 @@ function showTiming(ms) { $('timing').textContent = t('timing')(Math.round(ms));
 
 // ---------- editor ----------
 function setActive(key) {
+  if ((state.drag || state.corner) && key !== state.active) return;
   state.active = key;
   syncFine();
   for (const k of ['front', 'back']) {
@@ -1170,11 +1187,15 @@ function updateButtons() {
   $('rotate').disabled = !s.base;
   // Not while a photo loads, or while a box or corner is being dragged: the
   // file must be what the editor shows once the finger is lifted.
-  const busy = state.loading > 0 || !!state.drag || !!state.corner;
+  // Nor while corners are being adjusted: the outline shown is not applied
+  // until "Done".
+  const busy = state.loading > 0 || !!state.drag || !!state.corner
+    || !!state.sides.front.edit || !!state.sides.back.edit;
   $('dl-front').disabled = busy || !state.sides.front.base;
   $('dl-back').disabled = busy || !state.sides.back.base;
   $('dl-pdf').disabled = busy || (!state.sides.front.base && !state.sides.back.base);
-  for (const k of ['front', 'back']) $(`tab-${k}`).disabled = !state.sides[k].base;
+  // No switching sides in the middle of a drag: the draft stays with its side.
+  for (const k of ['front', 'back']) $(`tab-${k}`).disabled = !state.sides[k].base || !!state.drag || !!state.corner;
 }
 
 function pointerPos(e) {
@@ -1199,7 +1220,7 @@ function wireCanvas() {
       s.edit.forEach((q, i) => { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bestD) { bestD = d; best = i; } });
       if (best < 0) return;
       e.preventDefault();
-      c.setPointerCapture(e.pointerId);
+      try { c.setPointerCapture(e.pointerId); } catch (_) { /* keeps working without capture */ }
       // Keep the offset between finger and corner, so the corner does not jump.
       state.corner = { i: best, id: e.pointerId, dx: s.edit[best].x - p.x, dy: s.edit[best].y - p.y };
       updateButtons();
@@ -1207,11 +1228,11 @@ function wireCanvas() {
       redraw();
       return;
     }
-    if (!s.base) return;
+    if (!s.base || state.drag) return;   // one box at a time, by one finger
     e.preventDefault();
-    c.setPointerCapture(e.pointerId);
+    try { c.setPointerCapture(e.pointerId); } catch (_) { /* keeps working without capture */ }
     const p = pointerPos(e);
-    state.drag = { x0: p.x, y0: p.y, x1: p.x, y1: p.y, side: s };
+    state.drag = { x0: p.x, y0: p.y, x1: p.x, y1: p.y, side: s, id: e.pointerId };
     updateButtons();
   });
   c.addEventListener('pointermove', (e) => {
@@ -1224,15 +1245,17 @@ function wireCanvas() {
       redraw();
       return;
     }
-    if (!state.drag) return;
+    if (!state.drag || state.drag.id !== e.pointerId) return;
     const p = pointerPos(e);
     state.drag.x1 = p.x;
     state.drag.y1 = p.y;
     redraw();
   });
-  const end = () => {
-    if (state.corner) { state.corner = null; announceCorner(cur()); updateButtons(); redraw(); return; }
-    if (!state.drag) return;
+  const end = (e) => {
+    if (state.corner) {
+      if (state.corner.id !== e.pointerId) return;
+      state.corner = null; announceCorner(cur()); updateButtons(); redraw(); return; }
+    if (!state.drag || state.drag.id !== e.pointerId) return;
     const r = normRect(state.drag);
     const side = state.drag.side;
     state.drag = null;
@@ -1424,7 +1447,7 @@ function save(blob, name) {
 // Both exports take everything they need (pictures, boxes, file name) before
 // the first wait, so an edit or a photo loaded meanwhile cannot mix in.
 async function exportPdf() {
-  if (state.loading || state.drag || state.corner) return;
+  if (state.loading || state.drag || state.corner || state.sides.front.edit || state.sides.back.edit) return;
   const t0 = performance.now();
   const name = fileName('', '.pdf');
   const canvases = ['front', 'back'].map((k) => state.sides[k]).filter((s) => s.base).map(renderSide);
@@ -1441,7 +1464,7 @@ async function exportPdf() {
 
 async function exportJpeg(key) {
   const s = state.sides[key];
-  if (state.loading || state.drag || state.corner || !s.base) return;
+  if (state.loading || state.drag || state.corner || s.edit || !s.base) return;
   const t0 = performance.now();
   const name = fileName(t(key === 'front' ? 'sideFront' : 'sideBack'), '.jpg');
   const blob = await toJpeg(renderSide(s));
@@ -1470,6 +1493,7 @@ function init() {
   });
   $('corners').addEventListener('click', startCorners);
   $('corners-done').addEventListener('click', finishCorners);
+  $('corners-cancel').addEventListener('click', cancelCorners);
   $('whole').addEventListener('click', () => {
     const s = cur();
     if (!s.card) return;

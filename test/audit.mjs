@@ -112,7 +112,10 @@ check(!/<(template|noscript|textarea|xmp|iframe|svg|math)\b/i.test(head), 'the <
 check(metas[0] && head.includes(metas[0][0]), 'the meta CSP is not in the <head>');
 // And it is where the browser reads it first: the document opens with exactly
 // these elements, so the policy cannot be text inside another element.
-const opening = /^<!DOCTYPE html>\s*<html lang="es">\s*<head>\s*<meta charset="utf-8">\s*<meta name="viewport" content="[^"<>]*">\s*<meta http-equiv="Content-Security-Policy" content="([^"<>]*)">/;
+// Only HTML whitespace between them: any other character would be body text
+// and close the head before the policy.
+const ws = '[ \\t\\n\\f\\r]*';
+const opening = new RegExp(`^<!DOCTYPE html>${ws}<html lang="es">${ws}<head>${ws}<meta charset="utf-8">${ws}<meta name="viewport" content="[^"<>]*">${ws}<meta http-equiv="Content-Security-Policy" content="([^"<>]*)">`);
 const open = html.match(opening);
 check(open && open[1] === expectedCsp, 'the page does not open with the expected meta CSP right after charset and viewport');
 // _headers: blocks of "route" followed by indented "Name: value" lines.
