@@ -63,7 +63,7 @@ The page shows these hints. The choice is yours:
 ## Limits
 
 - Input is JPG, PNG or WebP only, up to 40 MB and 50 megapixels. The page checks the first bytes of each file, whatever its name says. HEIC (iPhone) is not accepted. On a Mac, Preview > File > Export converts a photo. On the iPhone, choosing the photo from the page usually hands it over as JPG (not checked on a device yet); Settings > Camera > Formats > Most Compatible makes future photos JPG. PDFs are not read either, because that would need a PDF renderer such as pdf.js.
-- The page weighs about 150 KB.
+- The page weighs about 165 KB.
 - Output is capped at 1600 px on the long side.
 - Finding the card works on plain, dark, wood and glare backgrounds, but often fails on a light table or on tiles (see [Automatic boxes](#automatic-boxes)). Then you mark the corners by hand, or use the whole photo.
 - The field positions come from the official images of each model, not from reading the text. A box can be a little off on a real card: the page asks you to check each one.
