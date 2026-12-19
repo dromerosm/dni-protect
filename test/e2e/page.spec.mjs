@@ -851,3 +851,24 @@ test('a box ends where the finger lifts, and an interrupted one is dropped', asy
   await expect(page.locator('#undo')).toBeDisabled();
   expect((await colours(page, (await download(page, '#dl-front')).bytes)).red).toBeGreaterThan(100);
 });
+
+test('profiles cannot change while a box is held, and a failed load stays reported', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#profile-hotel').click();
+  await load(page, 'front', 2);
+  await page.locator('#preview').scrollIntoViewIfNeeded();
+  const box = await page.locator('#preview').boundingBox();
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.3);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5, { steps: 2 });
+  await expect(page.locator('#profile-custom')).toBeDisabled();
+  await page.mouse.up();
+  await expect(page.locator('#profile-custom')).toBeEnabled();
+  // A broken replacement, then corners applied on the old photo: the warning stays.
+  await page.locator('#file-front').setInputFiles({ name: 'broken.jpg', mimeType: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 2]) });
+  await expect(page.locator('#error')).toBeVisible();
+  const warning = await page.locator('#error').textContent();
+  await page.locator('#corners').click();
+  await page.locator('#corners-done').click();
+  await expect(page.locator('#error')).toHaveText(warning);
+});

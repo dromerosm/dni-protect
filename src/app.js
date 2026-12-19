@@ -395,6 +395,7 @@ function renderProfile() {
 }
 
 function setProfile(key) {
+  if (held()) return;   // it changes the boxes: not while one is being drawn
   const p = PROFILES[key];
   state.profile = key;
   state.wm.purposeKey = p.purposeKey;
@@ -493,11 +494,17 @@ async function imageSize(file, kind, alive = () => true) {
 }
 
 // ---------- loading ----------
-function showError(msg) {
+// One message line. A message about the corners being edited is cleared only
+// by the corner actions, and only clears its own kind: a warning about a
+// photo that failed to load stays until the next load.
+let errorKind = '';
+function showError(msg, kind = 'load') {
   const el = $('error');
   el.textContent = msg || '';
   el.hidden = !msg;
+  errorKind = msg ? kind : '';
 }
+function clearCornerError() { if (errorKind === 'corners') showError(''); }
 
 const loads = { front: 0, back: 0 };
 
@@ -681,7 +688,7 @@ function keepDrawn(s, change, msg = 'errRebuild') {
     return true;
   } catch (_) {
     Object.assign(s, saved);
-    showError(t(msg));
+    showError(t(msg), msg === 'errCorners' ? 'corners' : 'load');
     return false;
   }
 }
@@ -1141,6 +1148,7 @@ function cancelCorners() {
   const s = cur();
   if (!s.edit || held()) return;
   s.edit = null;
+  clearCornerError();
   redraw();
 }
 
@@ -1149,11 +1157,11 @@ function finishCorners() {
   if (!s.edit || held()) return;
   const q = s.edit;
   // Corners that do not make a card stay in edit mode; nothing changes.
-  if (!goodQuad(s, q)) { showError(t('errCorners')); redraw(); return; }
+  if (!goodQuad(s, q)) { showError(t('errCorners'), 'corners'); redraw(); return; }
   s.edit = null;
   state.corner = null;
   if (!rejudge(s, q, 'errCorners')) s.edit = q;
-  else showError('');
+  else clearCornerError();
   redraw();
   $('corners').focus({ preventScroll: true });
 }
@@ -1190,6 +1198,7 @@ function updateButtons() {
   $('clear').disabled = held() || !s.rects.length;
   $('rotate').disabled = held() || !s.base;
   for (const id of ['corners', 'whole', 'model', 'corners-done', 'corners-cancel']) $(id).disabled = held();
+  for (const k of Object.keys(PROFILES)) $(`profile-${k}`).disabled = held();
   $('fine').disabled = held() || !s.base || s.useCard;
   $('auto-straight').disabled = held() || !s.base || s.useCard;
   // Not while a photo loads, or while a box or corner is being dragged: the
@@ -1230,7 +1239,7 @@ function wireCanvas() {
       e.preventDefault();
       try { c.setPointerCapture(e.pointerId); } catch (_) { /* keeps working without capture */ }
       // Keep the offset between finger and corner, so the corner does not jump.
-      state.corner = { i: best, id: e.pointerId, dx: s.edit[best].x - p.x, dy: s.edit[best].y - p.y };
+      state.corner = { i: best, id: e.pointerId, dx: s.edit[best].x - p.x, dy: s.edit[best].y - p.y, from: s.edit[best] };
       updateButtons();
       s.sel = best;
       redraw();
@@ -1263,8 +1272,14 @@ function wireCanvas() {
   // gesture (cancelled, or capture lost) is dropped, never committed short.
   const end = (e, commit) => {
     if (state.corner) {
-      if (state.corner.id !== e.pointerId) return;
-      state.corner = null; announceCorner(cur()); updateButtons(); redraw(); return;
+      const g = state.corner;
+      if (g.id !== e.pointerId) return;
+      const s = cur();
+      if (s.edit) {
+        if (commit) { const p = pixPoint(e, s); s.edit[g.i] = { x: Math.min(s.pix.w, Math.max(0, p.x + g.dx)), y: Math.min(s.pix.h, Math.max(0, p.y + g.dy)) }; }
+        else s.edit[g.i] = g.from;   // interrupted: the corner goes back
+      }
+      state.corner = null; announceCorner(s); updateButtons(); redraw(); return;
     }
     if (!state.drag || state.drag.id !== e.pointerId) return;
     if (commit) { const p = pointerPos(e); state.drag.x1 = p.x; state.drag.y1 = p.y; }
@@ -1290,7 +1305,7 @@ function wireCanvas() {
   // ten, Enter is "Done", Escape lets go of the corner.
   c.addEventListener('keydown', (e) => {
     const s = cur();
-    if (!s.edit || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (!s.edit || held() || e.altKey || e.ctrlKey || e.metaKey) return;
     const moves = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
     if (/^[1-4]$/.test(e.key)) s.sel = Number(e.key) - 1;
     else if (e.key === 'n' || e.key === 'N') s.sel = s.sel === null ? 0 : (s.sel + 1) % 4;
