@@ -4,7 +4,7 @@
 
 - [ ] No network, storage or server code added (the audit enforces it, but say so)
 - [ ] No new external resource, font or link the audit does not already allow
-- [ ] If the libheif bundle changed: the new version is reviewed and pinned
+- [ ] No third-party code in the page (no runtime dependency, no inlined bundle)
 
 ## Checks
 

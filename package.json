@@ -16,7 +16,6 @@
   },
   "devDependencies": {
     "@playwright/test": "1.66.1",
-    "libheif-js": "1.23.7",
     "wrangler": "4.176.0"
   },
   "allowScripts": {

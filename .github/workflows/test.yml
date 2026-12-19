@@ -1,7 +1,7 @@
 # Runs on every pull request and every push to main.
 # - audit: builds the page and runs the privacy audit (test/audit.mjs). It
-#   fails on network code, storage APIs, an external resource, a looser CSP, a
-#   changed libheif bundle, a Worker script or a binding.
+#   fails on network code, storage APIs, an external resource, a CSP that is
+#   not exactly the expected one, third-party code, a Worker script or a binding.
 # - e2e: runs the built page in Chromium, Firefox and WebKit with the
 #   production headers: no requests, nothing stored, the main flow, file
 #   names, no metadata in the output.

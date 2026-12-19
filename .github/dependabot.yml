@@ -1,6 +1,5 @@
-# Weekly dependency updates. libheif-js is inlined into the page byte for
-# byte, so its updates get their own pull request: review the new bundle
-# before merging (the audit checks it matches npm).
+# Weekly dependency updates. Every npm package is a build or test tool: none
+# of them reaches the page (the audit fails on a runtime dependency).
 version: 2
 updates:
   - package-ecosystem: npm

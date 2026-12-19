@@ -55,6 +55,8 @@ check(served.equals(builtPage), `GET / is the built page, apart from Cloudflare'
 const offline = await get('/proteger-dni');
 check(offline.status === 200, `GET /proteger-dni returns 200 (got ${offline.status})`);
 check(offline.headers.get('content-disposition') === 'attachment; filename="proteger-dni.html"', '/proteger-dni is served as a download');
+// As binary data, not text/html: no edge feature rewrites or injects into it.
+check(offline.headers.get('content-type') === 'application/octet-stream', `/proteger-dni is served as application/octet-stream (got ${offline.headers.get('content-type')})`);
 check(!offline.headers.get('set-cookie'), '/proteger-dni sets no cookie');
 const live = Buffer.from(await offline.arrayBuffer());
 check(sha(live) === sha(built), `offline copy matches this build (live ${sha(live).slice(0, 12)}, built ${sha(built).slice(0, 12)})`);

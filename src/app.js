@@ -9,6 +9,9 @@
 const MAX_SIDE = 1600;   // longest side of the output, in pixels
 const JPEG_QUALITY = 0.88;
 const SRC_SIDE = 2400;   // longest side of the copy the card is found and rectified from
+const MAX_FILE_BYTES = 40 * 1024 * 1024;   // a 48-megapixel phone JPEG is about 15 MB
+const MAX_PIXELS = 50e6;   // decoded size, checked before any full-size copy is made
+const MIN_SIDE = 32;       // smaller photos cannot show an ID card
 
 const I18N = {
   es: {
@@ -26,7 +29,7 @@ const I18N = {
         note: 'Elige tú qué tachar y cómo es la marca de agua.',
         cover: [
           'El CAN: 6 dígitos abajo a la derecha del anverso. Permite leer el chip por NFC.',
-          'El número de soporte (anverso). También aparece en la primera línea de la zona de lectura mecánica del reverso.',
+          'El número de soporte (anverso). En el DNI 3.0 y 4.0 está dos veces en el anverso: junto a los demás datos y grabado en láser arriba a la derecha. También aparece en la primera línea de la zona de lectura mecánica del reverso.',
           'El número de equipo (reverso).',
           'La zona de lectura mecánica repite número, nombre y fecha de nacimiento. Tacharla puede hacer que el destinatario rechace la copia: decide según lo que te pidan.',
         ],
@@ -45,7 +48,7 @@ const I18N = {
           'El CAN: 6 dígitos abajo a la derecha del anverso.',
           'El número de equipo (reverso).',
           'La zona de lectura mecánica del reverso: repite datos que ya se ven en el resto del documento.',
-          'Para un alquiler de coche, también el número de soporte (anverso).',
+          'Para un alquiler de coche, también el número de soporte. En el DNI 3.0 y 4.0 aparece dos veces en el anverso: junto a los demás datos y grabado en láser arriba a la derecha.',
         ],
         keep: ['Nombre y apellidos, sexo, número de DNI, nacionalidad, fecha de nacimiento y domicilio.', 'Para un hotel, también el número de soporte.'],
       },
@@ -54,7 +57,7 @@ const I18N = {
         note: 'A un casero, una empresa o un gimnasio, en general, ninguna ley les obliga a guardar una copia de tu DNI. El RGPD les exige que los datos sean «adecuados, pertinentes y limitados a lo necesario» ([RGPD, art. 5.1.c](rgpd-5)), y muchas veces basta con verlo o con apuntar el nombre y el número. Pregunta qué necesitan de verdad.',
         cover: [
           'El CAN: 6 dígitos abajo a la derecha del anverso.',
-          'El número de soporte (anverso) y el número de equipo (reverso).',
+          'El número de soporte (anverso) y el número de equipo (reverso). En el DNI 3.0 y 4.0 está dos veces en el anverso: junto a los demás datos y grabado en láser arriba a la derecha.',
           'La zona de lectura mecánica del reverso.',
           'El domicilio y el lugar de nacimiento, y los nombres de los padres si aparecen.',
         ],
@@ -89,8 +92,8 @@ const I18N = {
     corners: 'Ajustar esquinas',
     markCorners: 'Marcar esquinas',
     cornersDone: 'Listo',
+    cornersCancel: 'Cancelar',
     useWhole: 'Usar la foto entera',
-    dropDrawn: 'Se quitarán los rectángulos que has dibujado, porque no encajan en la otra imagen. ¿Seguir?',
     useCard: 'Usar solo la tarjeta',
     rotate180: 'Girar 180°',
     modelLabel: 'Modelo',
@@ -122,10 +125,18 @@ const I18N = {
     repo: 'Código fuente y auditoría en GitHub',
     howLink: 'Cómo funciona',
     footer: 'Sin servidor, sin cookies, sin analítica. Puedes comprobarlo en las herramientas de desarrollo del navegador, pestaña Red.',
-    credits: 'Las fotos HEIC se decodifican con libheif (LGPL-3.0), incluida sin cambios a partir de libheif-js:',
-    errPdf: 'Por ahora solo se aceptan imágenes (JPG, PNG, WebP o HEIC). Si tienes un PDF, haz una captura o expórtalo como imagen.',
-    errFormat: 'El navegador no puede abrir este archivo. Prueba con JPG o PNG.',
-    errHeic: 'No se ha podido leer la foto HEIC. Prueba a abrir la página en Safari o a exportarla como JPG.',
+    formatsHelp: 'Formatos: JPG, PNG o WebP. Las fotos HEIC del iPhone no se admiten. En el iPhone, elegir la foto desde esta página suele entregarla ya como JPG; para las fotos que hagas a partir de ahora, Ajustes > Cámara > Formatos > Más compatible. En el Mac, abre la foto en Vista Previa y usa Archivo > Exportar como JPEG.',
+    errPdf: 'Solo se aceptan imágenes JPG, PNG o WebP. Si tienes un PDF, haz una captura o expórtalo como imagen.',
+    errFormat: 'Este archivo no es una imagen JPG, PNG o WebP que el navegador pueda abrir.',
+    errHeic: 'Las fotos HEIC no se admiten. Conviértela a JPG antes: en el Mac, ábrela en Vista Previa y usa Archivo > Exportar como JPEG. En el iPhone, elígela desde esta página, que suele recibirla ya como JPG; si no, guárdala en la app Archivos, mantenla pulsada y elige Acciones rápidas > Convertir imagen > JPEG.',
+    errRebuild: 'No se ha podido rehacer la imagen. No ha cambiado nada.',
+    errCorners: 'Esas esquinas no forman una tarjeta: muévelas hasta las cuatro esquinas de la tarjeta. Las cajas siguen como estaban.',
+    errTooBig: 'La imagen es demasiado grande (máximo 40 MB y 50 megapíxeles).',
+    errTooSmall: 'La imagen es demasiado pequeña para ver una tarjeta.',
+    errExport: 'No se ha podido generar el archivo. Prueba de nuevo o con otro navegador.',
+    errFramed: 'Esta página no funciona dentro de otra página. Ábrela directamente.',
+    cardRental: 'Si la copia es para un alquiler de coches, tapa tú también el número de soporte. En el DNI 3.0 y 4.0 aparece dos veces en el anverso: junto a los demás datos y grabado en láser arriba a la derecha. Esta propuesta solo tapa lo que un hotel no necesita.',
+    saveAs: (names) => `Se guardará como: ${names}. El nombre incluye el destinatario que escribiste en la marca de agua.`,
     timing: (ms) => `Último procesado: ${ms} ms en este dispositivo.`,
     filePrefix: 'DNI',
     fileDefault: 'protegido',
@@ -147,7 +158,7 @@ const I18N = {
         note: 'You choose what to cover and how the watermark looks.',
         cover: [
           'The CAN: 6 digits at the bottom right of the front. It lets anyone read the chip over NFC.',
-          'The support number (front). It also appears in the first line of the machine-readable zone on the back.',
+          'The support number (front). On the DNI 3.0 and 4.0 it is printed twice on the front: next to the other details and laser-engraved at the top right. It also appears in the first line of the machine-readable zone on the back.',
           'The equipment number (back).',
           'The machine-readable zone repeats the number, name and date of birth. Covering it may make the recipient reject the copy: decide based on what they asked for.',
         ],
@@ -166,7 +177,7 @@ const I18N = {
           'The CAN: 6 digits at the bottom right of the front.',
           'The equipment number (back).',
           'The machine-readable zone on the back: it repeats data that is already visible elsewhere.',
-          'For a car rental, also the support number (front).',
+          'For a car rental, also the support number. On the DNI 3.0 and 4.0 it appears twice on the front: next to the other details and laser-engraved at the top right.',
         ],
         keep: ['Name, sex, ID number, nationality, date of birth and address.', 'For a hotel, also the support number.'],
       },
@@ -175,7 +186,7 @@ const I18N = {
         note: 'In general, no law requires a landlord, an employer or a gym to keep a copy of your ID. The GDPR says personal data must be "adequate, relevant and limited to what is necessary" ([GDPR, art. 5.1.c](rgpd-5)), and often seeing it or noting your name and number is enough. Ask what they really need.',
         cover: [
           'The CAN: 6 digits at the bottom right of the front.',
-          'The support number (front) and the equipment number (back).',
+          'The support number (front) and the equipment number (back). On the DNI 3.0 and 4.0 it is printed twice on the front: next to the other details and laser-engraved at the top right.',
           'The machine-readable zone on the back.',
           'Your address and place of birth, and your parents\' names if they appear.',
         ],
@@ -210,8 +221,8 @@ const I18N = {
     corners: 'Adjust corners',
     markCorners: 'Mark corners',
     cornersDone: 'Done',
+    cornersCancel: 'Cancel',
     useWhole: 'Use the whole photo',
-    dropDrawn: 'The boxes you drew will be removed, because they do not fit the other picture. Continue?',
     useCard: 'Use only the card',
     rotate180: 'Rotate 180°',
     modelLabel: 'Model',
@@ -243,10 +254,18 @@ const I18N = {
     repo: 'Source code and audit on GitHub',
     howLink: 'How it works',
     footer: 'No server, no cookies, no analytics. You can check it in your browser developer tools, Network tab.',
-    credits: 'HEIC photos are decoded with libheif (LGPL-3.0), included unchanged from libheif-js:',
-    errPdf: 'Only images are accepted for now (JPG, PNG, WebP or HEIC). If you have a PDF, take a screenshot or export it as an image.',
-    errFormat: 'Your browser cannot open this file. Try JPG or PNG.',
-    errHeic: 'Could not read the HEIC photo. Try opening the page in Safari or exporting it as JPG.',
+    formatsHelp: 'Formats: JPG, PNG or WebP. iPhone HEIC photos are not accepted. On the iPhone, choosing the photo from this page usually hands it over as JPG; for the photos you take from now on, Settings > Camera > Formats > Most Compatible. On a Mac, open the photo in Preview and use File > Export as JPEG.',
+    errPdf: 'Only JPG, PNG or WebP images are accepted. If you have a PDF, take a screenshot or export it as an image.',
+    errFormat: 'This file is not a JPG, PNG or WebP image your browser can open.',
+    errHeic: 'HEIC photos are not accepted. Convert it to JPG first: on a Mac, open it in Preview and use File > Export as JPEG. On the iPhone, choose it from this page, which usually receives it as JPG; if not, save it to the Files app, touch and hold it and choose Quick Actions > Convert Image > JPEG.',
+    errRebuild: 'Could not rebuild the picture. Nothing has changed.',
+    errCorners: 'Those corners do not make a card: move them to the four corners of the card. The boxes stay as they were.',
+    errTooBig: 'The image is too large (40 MB and 50 megapixels at most).',
+    errTooSmall: 'The image is too small to show a card.',
+    errExport: 'Could not create the file. Try again or use another browser.',
+    errFramed: 'This page does not work inside another page. Open it directly.',
+    cardRental: 'If the copy is for a car rental, also cover the support number yourself. On the DNI 3.0 and 4.0 it appears twice on the front: next to the other details and laser-engraved at the top right. This proposal only covers what a hotel does not need.',
+    saveAs: (names) => `It will be saved as: ${names}. The name includes the recipient you typed in the watermark.`,
     timing: (ms) => `Last processing: ${ms} ms on this device.`,
     filePrefix: 'ID',
     fileDefault: 'protected',
@@ -318,6 +337,8 @@ const state = {
   drag: null,
   corner: null,   // the corner being dragged: { i, dx, dy, id }
   blocked: 0,
+  loading: 0,     // photos being read: downloads wait until they are done
+  framed: true,    // until init() has checked that the page is not inside another page
 };
 
 // ---------- i18n ----------
@@ -374,6 +395,7 @@ function renderProfile() {
 }
 
 function setProfile(key) {
+  if (held()) return;   // it changes the boxes: not while one is being drawn
   const p = PROFILES[key];
   state.profile = key;
   state.wm.purposeKey = p.purposeKey;
@@ -407,99 +429,167 @@ if (typeof PerformanceObserver === 'function') {
   try { new PerformanceObserver(refreshNet).observe({ type: 'resource', buffered: true }); } catch (_) { /* older browsers */ }
 }
 
-// ---------- HEIC ----------
-async function isHeif(file) {
-  if (/\.(heic|heif)$/i.test(file.name) || /hei[cf]/i.test(file.type)) return true;
-  // ISO-BMFF: bytes 4..8 are "ftyp", then the major brand.
-  const head = new Uint8Array(await file.slice(0, 12).arrayBuffer());
-  const ascii = String.fromCharCode(...head.slice(4, 12));
-  return /^ftyp(heic|heix|heim|heis|hevc|hevx|mif1|msf1)/.test(ascii);
+// ---------- formats ----------
+// Reads the first bytes: only JPEG, PNG and WebP are opened, whatever the file
+// name or type says. HEIC and PDF are recognised only to explain what to do.
+async function sniff(file) {
+  const b = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+  const ascii = (i, j) => String.fromCharCode(...b.slice(i, j));
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpeg';
+  if ([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((v, i) => b[i] === v)) return 'png';
+  if (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') return 'webp';
+  if (ascii(4, 8) === 'ftyp' && /^(heic|heix|heim|heis|hevc|hevx|mif1|msf1)$/.test(ascii(8, 12))) return 'heic';
+  if (ascii(0, 5) === '%PDF-') return 'pdf';
+  return '';
 }
 
-let heifModule = null;
-async function heif() {
-  if (!heifModule) {
-    let m = globalThis.libheif;
-    if (!m) throw new Error('libheif missing');
-    if (typeof m === 'function') m = m();
-    if (m && typeof m.then === 'function') m = await m;
-    if (m && m.ready && typeof m.ready.then === 'function') await m.ready;
-    heifModule = m;
+// Width and height from the file's own header, read before the browser
+// decodes it, so an oversized image is refused without being decoded.
+// Returns null when the header cannot be read.
+async function imageSize(file, kind, alive = () => true) {
+  const read = async (at, n) => new Uint8Array(await file.slice(at, at + n).arrayBuffer());
+  if (kind === 'png') {
+    const b = await read(16, 8);
+    if (b.length < 8) return null;
+    const be = (i) => ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
+    return { w: be(0), h: be(4) };
   }
-  return heifModule;
-}
-
-async function decodeHeif(file) {
-  const t0 = performance.now();
-  const lib = await heif();
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const images = new lib.HeifDecoder().decode(bytes);
-  if (!images || !images.length) throw new Error('no image');
-  const img = images[0];
-  const w = img.get_width();
-  const h = img.get_height();
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  const ctx = c.getContext('2d');
-  const data = ctx.createImageData(w, h);
-  await new Promise((resolve, reject) => {
-    img.display(data, (out) => (out ? resolve() : reject(new Error('decode failed'))));
-  });
-  ctx.putImageData(data, 0, 0);
-  for (const i of images) if (typeof i.free === 'function') i.free();
-  const bmp = await createImageBitmap(c);
-  c.width = 0; c.height = 0;
-  showTiming(performance.now() - t0);
-  return bmp;
+  if (kind === 'webp') {
+    const b = await read(12, 20);
+    if (b.length < 18) return null;
+    const tag = String.fromCharCode(...b.slice(0, 4));
+    if (tag === 'VP8 ' && b.length >= 18) return { w: (b[14] | (b[15] << 8)) & 0x3fff, h: (b[16] | (b[17] << 8)) & 0x3fff };
+    if (tag === 'VP8L') return { w: 1 + (b[9] | ((b[10] & 0x3f) << 8)), h: 1 + ((b[10] >> 6) | (b[11] << 2) | ((b[12] & 0x0f) << 10)) };
+    if (tag === 'VP8X' && b.length >= 18) return { w: 1 + (b[12] | (b[13] << 8) | (b[14] << 16)), h: 1 + (b[15] | (b[16] << 8) | (b[17] << 16)) };
+    return null;
+  }
+  // JPEG: walk the segments to the first start-of-frame marker, reading
+  // the file in 64 KB blocks; fill bytes are skipped in memory. The walk
+  // only moves forward, so it ends at the end of the file (at most 40 MB),
+  // and it stops as soon as a newer photo is chosen for this side.
+  let blockAt = 0, block = new Uint8Array(0);
+  const fetchAt = async (at) => {
+    if (!alive()) throw new Error('superseded');
+    blockAt = at; block = await read(at, 65536);
+  };
+  const has = (at, n) => at >= blockAt && at + n <= blockAt + block.length;
+  let at = 2;
+  while (at + 4 <= file.size) {
+    if (!has(at, 2)) await fetchAt(at);
+    if (block[at - blockAt] !== 0xff) return null;
+    if (block[at + 1 - blockAt] === 0xff) { at += 1; continue; }   // fill byte
+    const solo = block[at + 1 - blockAt];
+    if (solo === 0x01 || (solo >= 0xd0 && solo <= 0xd7)) { at += 2; continue; }   // TEM, RSTn: no length
+    if (!has(at, 9)) { await fetchAt(at); if (!has(at, 4)) return null; }
+    const b = (k) => block[at + k - blockAt];
+    const m = b(1);
+    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) {
+      return has(at, 9) ? { w: (b(7) << 8) | b(8), h: (b(5) << 8) | b(6) } : null;
+    }
+    const len = (b(2) << 8) | b(3);
+    if (len < 2) return null;
+    at += 2 + len;
+  }
+  return null;
 }
 
 // ---------- loading ----------
-function showError(msg) {
+// One message line. A message about the corners being edited is cleared only
+// by the corner actions, and only clears its own kind: a warning about a
+// photo that failed to load stays until the next load.
+// One message line, built from separate messages: each side's load warning,
+// the corner editor's, and any other. Each is replaced or cleared only by its
+// own source, so a warning about one side survives work on the other.
+const messages = { front: '', back: '', other: '', cornersfront: '', cornersback: '' };
+function showError(msg, kind = 'other') {
+  messages[kind] = msg || '';
+  const text = [...new Set(['front', 'back', 'other', 'cornersfront', 'cornersback'].map((k) => messages[k]).filter(Boolean))].join(' ');
   const el = $('error');
-  el.textContent = msg || '';
-  el.hidden = !msg;
+  el.textContent = text;
+  el.hidden = !text;
 }
+function clearCornerError(key = state.active) { showError('', `corners${key}`); }
+
+const loads = { front: 0, back: 0 };
 
 async function loadFile(key, file) {
-  showError('');
-  if (!file) return;
+  if (!file || state.framed) return;
+  showError('', key);
+  showError('', 'other');
+  const gen = ++loads[key];   // a later file for this side replaces this one
+  state.loading += 1;
+  updateButtons();
+  try {
+    await readSide(key, file, gen);
+  } catch (_) {
+    if (gen === loads[key]) showError(t('errFormat'), key);
+  } finally {
+    state.loading -= 1;
+    updateButtons();
+  }
+}
+
+// The new photo is prepared in a side of its own. The current side (photo,
+// boxes, preview) is replaced only once the new one is complete, so a photo
+// that fails half way can never leave the old picture without its boxes.
+async function readSide(key, file, gen) {
   const tLoad = performance.now();
-  if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) { showError(t('errPdf')); return; }
+  // Only the latest selection for this side may report or change anything.
+  const current = () => gen === loads[key];
+  const fail = (msg) => { if (current()) showError(t(msg), key); };
+  const kind = await sniff(file);
+  if (!current()) return;
+  if (kind === 'pdf') { fail('errPdf'); return; }
+  if (kind === 'heic') { fail('errHeic'); return; }
+  if (!kind) { fail('errFormat'); return; }
+  if (file.size > MAX_FILE_BYTES) { fail('errTooBig'); return; }
+  const size = await imageSize(file, kind, current);
+  if (!current()) return;
+  if (!size) { fail('errFormat'); return; }
+  if (size.w * size.h > MAX_PIXELS) { fail('errTooBig'); return; }
+  if (Math.min(size.w, size.h) < MIN_SIDE) { fail('errTooSmall'); return; }
   let bmp;
   try {
     bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
   } catch (_) {
-    // Chrome, Edge and Firefox cannot decode HEIC (iPhone photos); Safari can.
-    // For those, decode it here with the bundled libheif (WebAssembly).
-    if (await isHeif(file)) {
-      try {
-        bmp = await decodeHeif(file);
-      } catch (e) {
-        showError(`${t('errHeic')} (${e.message})`);
-        return;
-      }
-    } else {
-      showError(t('errFormat'));
-      return;
-    }
+    fail('errFormat');
+    return;
   }
-  const s = state.sides[key];
-  if (s.bitmap) s.bitmap.close();
-  s.bitmap = bmp;
-  s.rotation = 0;
-  s.rects = [];
-  s.fileName = file.name;
-  s.autoFine = -detectSkew(bmp);   // rotate against the detected tilt
-  s.fine = s.autoFine;
-  findCard(s, key);
+  if (!current()) { bmp.close(); return; }
+  if (bmp.width * bmp.height > MAX_PIXELS) { bmp.close(); fail('errTooBig'); return; }
+  if (Math.min(bmp.width, bmp.height) < MIN_SIDE) { bmp.close(); fail('errTooSmall'); return; }
+  const n = newSide();
+  try {
+    n.bitmap = bmp;
+    n.fileName = file.name;
+    n.autoFine = -detectSkew(bmp);   // rotate against the detected tilt
+    n.fine = n.autoFine;
+    findCard(n, key);
+    buildBase(n);
+    autoBoxes(n);
+  } catch (_) {
+    bmp.close();
+    fail('errFormat');
+    return;
+  }
+  if (!current()) { bmp.close(); return; }
+  const old = state.sides[key];
+  // A box or corner being dragged on the photo that is being replaced is
+  // dropped: it belongs to the old picture.
+  if (state.drag && state.drag.side === old) { state.drag = null; updateButtons(); }
+  if (state.active === key) state.corner = null;
+  if (old.edit) clearCornerError(key);   // its corner editor goes with it
+  state.sides[key] = n;
+  if (old.bitmap) old.bitmap.close();
   $(`hint-${key}`).textContent = file.name;
   $(`drop-${key}`).classList.add('loaded');
-  buildBase(s);
-  autoBoxes(s);
-  showTiming(performance.now() - tLoad);  // decode + rotate + scale + grayscale
+  showTiming(performance.now() - tLoad);  // decode + find + rotate + scale + grayscale
   for (const id of ['editor', 'mark', 'export']) $(id).hidden = false;
-  setActive(key);
+  // Not while a box or a corner is being dragged on the other side: it stays
+  // there. The side just loaded is repainted before downloads are enabled.
+  if (state.drag || state.corner) updateButtons();
+  else setActive(key);
+  if (state.active === key) redraw();
 }
 
 function wireDrop(key) {
@@ -521,14 +611,7 @@ function buildBase(s) {
   if (!s.bitmap) { s.base = null; return; }
   if (s.useCard && s.card) { buildCardBase(s); return; }
   const t0 = performance.now();
-  const w0 = s.bitmap.width;
-  const h0 = s.bitmap.height;
-  const swap = s.rotation % 180 !== 0;
-  let W = swap ? h0 : w0;
-  let H = swap ? w0 : h0;
-  const k = Math.min(1, MAX_SIDE / Math.max(W, H));
-  W = Math.round(W * k);
-  H = Math.round(H * k);
+  const { w0, h0, W, H, k, cover } = wholeGeometry(s);
   const c = document.createElement('canvas');
   c.width = W;
   c.height = H;
@@ -537,9 +620,6 @@ function buildBase(s) {
   ctx.fillRect(0, 0, W, H);
   ctx.translate(W / 2, H / 2);
   ctx.rotate(((s.rotation + s.fine) * Math.PI) / 180);
-  // Straightening by a small angle would leave white wedges in the corners;
-  // zoom in just enough to cover the frame (a 2° turn crops about 3%).
-  const cover = coverScale(W, H, s.fine);
   ctx.scale(cover, cover);
   ctx.drawImage(s.bitmap, (-w0 * k) / 2, (-h0 * k) / 2, w0 * k, h0 * k);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -550,6 +630,118 @@ function buildBase(s) {
   }
   s.base = c;
   showTiming(performance.now() - t0);
+}
+
+// Size and placement of the whole photo in the editor: turned by the quarter
+// turns and the straightening angle, scaled to MAX_SIDE. Straightening by a
+// small angle would leave white wedges in the corners, so the photo is zoomed
+// just enough to cover the frame (a 2° turn crops about 3%).
+function wholeGeometry(s, fine = s.fine) {
+  const w0 = s.bitmap.width;
+  const h0 = s.bitmap.height;
+  const swap = s.rotation % 180 !== 0;
+  const k = Math.min(1, MAX_SIDE / Math.max(w0, h0));
+  const W = Math.max(1, Math.round((swap ? h0 : w0) * k));
+  const H = Math.max(1, Math.round((swap ? w0 : h0) * k));
+  return { w0, h0, W, H, k, cover: coverScale(W, H, fine), theta: ((s.rotation + fine) * Math.PI) / 180 };
+}
+
+// What the editor shows (fractions of the picture) and the photo copy the
+// card is found in (pixels of s.pix), in both directions. Boxes the user drew
+// go through the photo whenever the picture changes (quarter turn, corners,
+// model, way up, card or whole photo), so they keep covering the same spot.
+function frameOf(s, fine = s.fine) {
+  if (s.useCard && s.card) {
+    const card = s.card;   // this card, not whatever s.card becomes later
+    return {
+      toPix: (u, v) => Card.fromCard(card, u, v),
+      fromPoly: (pts) => Card.toCardPolygon(card, pts),
+      card: true,
+    };
+  }
+  const g = wholeGeometry(s, fine);
+  const kx = s.pix.w / g.w0, ky = s.pix.h / g.h0;
+  const c = Math.cos(g.theta), sn = Math.sin(g.theta);
+  const m = g.cover * g.k;
+  return {
+    toPix: (u, v) => {
+      const px = u * g.W - g.W / 2, py = v * g.H - g.H / 2;
+      return { x: ((px * c + py * sn) / m + g.w0 / 2) * kx, y: ((-px * sn + py * c) / m + g.h0 / 2) * ky };
+    },
+    fromPoly: (pts) => pts.map(({ x, y }) => {
+      const qx = x / kx - g.w0 / 2, qy = y / ky - g.h0 / 2;
+      return { x: ((qx * c - qy * sn) * m + g.W / 2) / g.W, y: ((qx * sn + qy * c) * m + g.H / 2) / g.H };
+    }),
+    card: false,
+  };
+}
+
+// Runs `change` (which alters the side's picture) and moves the boxes the
+// user drew onto the new picture. Each box remembers the four photo corners it
+// was first placed from, and is drawn as their bounding box in the current
+// picture: it covers at least what it covered, and repeated changes never make
+// it grow. Boxes are not cut at the picture's edge, so moving a corner back
+// brings them back whole. All or nothing: if the new picture cannot be built
+// or a box cannot be placed on it, the side is left exactly as it was.
+function keepDrawn(s, change, msg = 'errRebuild') {
+  const saved = { rotation: s.rotation, fine: s.fine, useCard: s.useCard, card: s.card, rects: s.rects, base: s.base };
+  try {
+    change();
+    s.rects = s.rects.filter((r) => !r.field).map((r) => ({ photo: r.photo }));
+    placeDrawn(s);
+    buildBase(s);
+    autoBoxes(s);
+    return true;
+  } catch (_) {
+    Object.assign(s, saved);
+    showError(t(msg), msg === 'errCorners' ? `corners${s.key}` : 'other');
+    return false;
+  }
+}
+
+// The four photo corners of a box drawn on the current picture.
+function photoCorners(s, r) {
+  const f = frameOf(s);
+  return [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]].map(([u, v]) => f.toPix(u, v));
+}
+
+// Every box the user drew keeps the four photo corners it was drawn over,
+// and only those. Its place on the current picture is worked out from them
+// each time the picture changes (quarter turn, angle, corners, model, card or
+// whole photo), as the bounding box of where they land: it always covers at
+// least what it covered when drawn, never grows from one change to the next,
+// and comes back whole when its pixels come back into view. On the card,
+// only the part inside the card outline counts. Throws if a box cannot be
+// placed, so the caller can undo the change.
+function placeDrawn(s) {
+  const f = frameOf(s);
+  const clip = (v) => Math.min(2, Math.max(-1, v));   // the picture is 0..1
+  for (const r of s.rects) {
+    if (!r.photo) continue;
+    const pts = f.fromPoly(r.photo);
+    if (!pts.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y))) throw new Error('box');
+    if (!pts.length) { Object.assign(r, { x: 0, y: 0, w: 0, h: 0, deg: 0 }); continue; }   // outside the card
+    const x0 = clip(Math.min(...pts.map((p) => p.x))), x1 = clip(Math.max(...pts.map((p) => p.x)));
+    const y0 = clip(Math.min(...pts.map((p) => p.y))), y1 = clip(Math.max(...pts.map((p) => p.y)));
+    Object.assign(r, { x: x0, y: y0, w: x1 - x0, h: y1 - y0, deg: f.card ? 0 : s.fine });
+  }
+}
+
+// Four corners that make a usable card outline: a convex quadrilateral
+// covering at least 1% of the photo.
+function goodQuad(s, quad) {
+  const q = Card.orderQuad(quad);
+  let sign = 0;
+  for (let i = 0; i < 4; i += 1) {
+    const a = q[i], b = q[(i + 1) % 4], c = q[(i + 2) % 4];
+    const cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+    if (!Number.isFinite(cross) || Math.abs(cross) < 1e-6) return false;
+    if (sign && Math.sign(cross) !== sign) return false;
+    sign = Math.sign(cross);
+  }
+  let area = 0;
+  for (let i = 0; i < 4; i += 1) area += q[i].x * q[(i + 1) % 4].y - q[(i + 1) % 4].x * q[i].y;
+  return Math.abs(area) / 2 >= 0.01 * s.pix.w * s.pix.h;
 }
 
 function toGray(d) {
@@ -567,8 +759,8 @@ function findCard(s, key) {
   const t0 = performance.now();
   const k = Math.min(1, SRC_SIDE / Math.max(s.bitmap.width, s.bitmap.height));
   const c = document.createElement('canvas');
-  c.width = Math.round(s.bitmap.width * k);
-  c.height = Math.round(s.bitmap.height * k);
+  c.width = Math.max(1, Math.round(s.bitmap.width * k));
+  c.height = Math.max(1, Math.round(s.bitmap.height * k));
   const ctx = c.getContext('2d', { willReadFrequently: true });
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(s.bitmap, 0, 0, c.width, c.height);
@@ -604,16 +796,12 @@ function autoBoxes(s) {
 }
 
 // Starts the card again from new corners or a new model choice. Boxes the
-// user drew are moved onto the new card, so they keep covering the same spot
-// of the photo.
-function rejudge(s, quad) {
-  const before = s.useCard && s.card ? { quad: s.card.quad, flipped: s.card.flipped } : null;
-  const drawn = s.rects.filter((r) => !r.field);
-  s.card = Card.judge(s.pix, Card.orderQuad(quad), s.key, s.choice);
-  s.useCard = true;
-  s.rects = before ? Card.carry(drawn, before, s.card) : [];
-  buildBase(s);
-  autoBoxes(s);
+// user drew keep covering the same spot of the photo.
+function rejudge(s, quad, msg) {
+  return keepDrawn(s, () => {
+    s.card = Card.judge(s.pix, Card.orderQuad(quad), s.key, s.choice);
+    s.useCard = true;
+  }, msg);
 }
 
 function cardStatus(s) {
@@ -626,6 +814,7 @@ function cardStatus(s) {
   const parts = [t(state.profile === 'custom' ? 'cardFoundCustom' : 'cardFound')(model, sideName)];
   if (c.side !== s.key) parts.push(t('cardSideSwap')(sideName));
   if (c.unsure || !c.confident) parts.push(t('cardUnsure'));
+  if (state.profile === 'hotel' && c.side === 'front') parts.push(t('cardRental'));
   parts.push(t('cardCheck'));
   return parts.join(' ');
 }
@@ -641,6 +830,7 @@ function syncCardTools() {
   $('corners').hidden = editing || !s.bitmap;
   $('corners').textContent = t(s.card ? 'corners' : 'markCorners');
   $('corners-done').hidden = !editing;
+  $('corners-cancel').hidden = !editing;
   $('whole').hidden = editing || !s.card;
   $('whole').textContent = t(s.useCard ? 'useWhole' : 'useCard');
   $('model-box').hidden = editing || !s.useCard;
@@ -762,8 +952,16 @@ function detectSkew(bitmap) {
 function setFine(s, deg) {
   const next = Math.max(-SKEW_RANGE, Math.min(SKEW_RANGE, Math.round(deg * 10) / 10));
   if (next === s.fine) { syncFine(); return; }   // same geometry: keep everything
+  const prev = { fine: s.fine, base: s.base, rects: s.rects };
   s.fine = next;
-  buildBase(s);
+  try {
+    s.rects = s.rects.map((r) => ({ ...r }));
+    placeDrawn(s);
+    buildBase(s);
+  } catch (_) {
+    Object.assign(s, prev);   // boxes, angle and picture always go together
+    showError(t('errRebuild'));
+  }
   syncFine();
   redraw();
 }
@@ -796,8 +994,8 @@ function syncFine() {
   const s = cur();
   $('fine').value = String(s.fine);
   $('fine-val').textContent = `${s.fine > 0 ? '+' : ''}${s.fine.toFixed(1)}°`;
-  $('fine').disabled = !s.base || s.useCard;
-  $('auto-straight').disabled = !s.base || s.useCard;
+  $('fine').disabled = held() || !s.base || s.useCard;
+  $('auto-straight').disabled = held() || !s.base || s.useCard;
 }
 
 function wmText() {
@@ -843,7 +1041,9 @@ function compose(s, ctx, W, H, draft) {
   ctx.fillStyle = '#000';
   for (const r0 of s.rects) {
     const r = placeRect(s, r0, s.base.width, s.base.height);
-    ctx.fillRect(r.x * W, r.y * H, r.w * W, r.h * H);
+    // Whole pixels, rounded outwards: a box never leaves a half-covered edge.
+    const x0 = Math.floor(r.x * W), y0 = Math.floor(r.y * H);
+    ctx.fillRect(x0, y0, Math.ceil((r.x + r.w) * W) - x0, Math.ceil((r.y + r.h) * H) - y0);
   }
   drawWatermark(ctx, W, H);
   if (draft) {
@@ -941,7 +1141,7 @@ function drawLoupe(s, c, ctx, q, i) {
 
 function startCorners() {
   const s = cur();
-  if (!s.pix) return;
+  if (!s.pix || held()) return;
   const q = s.card ? s.card.quad : Card.defaultQuad(s.pix.w, s.pix.h);
   s.edit = q.map((p) => ({ x: p.x, y: p.y }));
   s.sel = null;
@@ -949,13 +1149,25 @@ function startCorners() {
   $('preview').focus({ preventScroll: true });
 }
 
+// Leaves corner editing without changing anything.
+function cancelCorners() {
+  const s = cur();
+  if (!s.edit || held()) return;
+  s.edit = null;
+  clearCornerError();
+  redraw();
+}
+
 function finishCorners() {
   const s = cur();
-  if (!s.edit) return;
+  if (!s.edit || held()) return;
   const q = s.edit;
+  // Corners that do not make a card stay in edit mode; nothing changes.
+  if (!goodQuad(s, q)) { showError(t('errCorners'), `corners${s.key}`); redraw(); return; }
   s.edit = null;
   state.corner = null;
-  rejudge(s, q);
+  if (!rejudge(s, q, 'errCorners')) s.edit = q;
+  else clearCornerError();
   redraw();
   $('corners').focus({ preventScroll: true });
 }
@@ -971,6 +1183,7 @@ function showTiming(ms) { $('timing').textContent = t('timing')(Math.round(ms));
 
 // ---------- editor ----------
 function setActive(key) {
+  if ((state.drag || state.corner) && key !== state.active) return;
   state.active = key;
   syncFine();
   for (const k of ['front', 'back']) {
@@ -981,15 +1194,30 @@ function setActive(key) {
   redraw();
 }
 
+// A box or a corner is being dragged. Nothing may change the picture under
+// it until it is let go.
+const held = () => !!(state.drag || state.corner);
+
 function updateButtons() {
   const s = cur();
-  $('undo').disabled = !s.rects.length;
-  $('clear').disabled = !s.rects.length;
-  $('rotate').disabled = !s.base;
-  $('dl-front').disabled = !state.sides.front.base;
-  $('dl-back').disabled = !state.sides.back.base;
-  $('dl-pdf').disabled = !state.sides.front.base && !state.sides.back.base;
-  for (const k of ['front', 'back']) $(`tab-${k}`).disabled = !state.sides[k].base;
+  $('undo').disabled = held() || !s.rects.length;
+  $('clear').disabled = held() || !s.rects.length;
+  $('rotate').disabled = held() || !s.base;
+  for (const id of ['corners', 'whole', 'model', 'corners-done', 'corners-cancel']) $(id).disabled = held();
+  for (const k of Object.keys(PROFILES)) $(`profile-${k}`).disabled = held();
+  $('fine').disabled = held() || !s.base || s.useCard;
+  $('auto-straight').disabled = held() || !s.base || s.useCard;
+  // Not while a photo loads, or while a box or corner is being dragged: the
+  // file must be what the editor shows once the finger is lifted.
+  // Nor while corners are being adjusted: the outline shown is not applied
+  // until "Done".
+  const busy = state.loading > 0 || !!state.drag || !!state.corner
+    || !!state.sides.front.edit || !!state.sides.back.edit;
+  $('dl-front').disabled = busy || !state.sides.front.base;
+  $('dl-back').disabled = busy || !state.sides.back.base;
+  $('dl-pdf').disabled = busy || (!state.sides.front.base && !state.sides.back.base);
+  // No switching sides in the middle of a drag: the draft stays with its side.
+  for (const k of ['front', 'back']) $(`tab-${k}`).disabled = !state.sides[k].base || !!state.drag || !!state.corner;
 }
 
 function pointerPos(e) {
@@ -1007,6 +1235,7 @@ function wireCanvas() {
   const pixPoint = (e, s) => { const p = pointerPos(e); return { x: p.x * s.pix.w, y: p.y * s.pix.h }; };
   c.addEventListener('pointerdown', (e) => {
     const s = cur();
+    if (held()) return;   // one gesture at a time, by one finger
     if (s.edit) {
       const p = pixPoint(e, s);
       let best = -1;
@@ -1014,18 +1243,20 @@ function wireCanvas() {
       s.edit.forEach((q, i) => { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bestD) { bestD = d; best = i; } });
       if (best < 0) return;
       e.preventDefault();
-      c.setPointerCapture(e.pointerId);
+      try { c.setPointerCapture(e.pointerId); } catch (_) { /* keeps working without capture */ }
       // Keep the offset between finger and corner, so the corner does not jump.
-      state.corner = { i: best, id: e.pointerId, dx: s.edit[best].x - p.x, dy: s.edit[best].y - p.y };
+      state.corner = { i: best, id: e.pointerId, dx: s.edit[best].x - p.x, dy: s.edit[best].y - p.y, from: s.edit[best] };
+      updateButtons();
       s.sel = best;
       redraw();
       return;
     }
     if (!s.base) return;
     e.preventDefault();
-    c.setPointerCapture(e.pointerId);
+    try { c.setPointerCapture(e.pointerId); } catch (_) { /* keeps working without capture */ }
     const p = pointerPos(e);
-    state.drag = { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+    state.drag = { x0: p.x, y0: p.y, x1: p.x, y1: p.y, side: s, id: e.pointerId };
+    updateButtons();
   });
   c.addEventListener('pointermove', (e) => {
     const s = cur();
@@ -1037,28 +1268,56 @@ function wireCanvas() {
       redraw();
       return;
     }
-    if (!state.drag) return;
+    if (!state.drag || state.drag.id !== e.pointerId) return;
     const p = pointerPos(e);
     state.drag.x1 = p.x;
     state.drag.y1 = p.y;
     redraw();
   });
-  const end = () => {
-    if (state.corner) { state.corner = null; announceCorner(cur()); redraw(); return; }
-    if (!state.drag) return;
+  // Let go: the box is committed where the finger lifted. An interrupted
+  // gesture (cancelled, or capture lost) is dropped, never committed short.
+  const end = (e, commit) => {
+    if (state.corner) {
+      const g = state.corner;
+      if (g.id !== e.pointerId) return;
+      const s = cur();
+      if (s.edit) {
+        if (commit) { const p = pixPoint(e, s); s.edit[g.i] = { x: Math.min(s.pix.w, Math.max(0, p.x + g.dx)), y: Math.min(s.pix.h, Math.max(0, p.y + g.dy)) }; }
+        else s.edit[g.i] = g.from;   // interrupted: the corner goes back
+      }
+      state.corner = null; announceCorner(s); updateButtons(); redraw(); return;
+    }
+    if (!state.drag || state.drag.id !== e.pointerId) return;
+    if (commit) { const p = pointerPos(e); state.drag.x1 = p.x; state.drag.y1 = p.y; }
     const r = normRect(state.drag);
+    const side = state.drag.side;
     state.drag = null;
-    if (r.w > 0.004 && r.h > 0.004) cur().rects.push({ ...r, deg: cur().fine });
+    // The box goes to the side it was drawn on, and only if that photo is
+    // still the one loaded (a new photo replaces the side object).
+    const live = side === state.sides.front || side === state.sides.back;
+    // Only a tap that did not move at all is not a box. Any drag, however
+    // small, is kept as drawn and made at least 3 image pixels thick: a box
+    // the user saw while drawing is never dropped when the finger lifts.
+    const W = side.base ? side.base.width : 1, H = side.base ? side.base.height : 1;
+    if (commit && live && (r.w > 0 || r.h > 0)) {
+      const mw = 3 / W, mh = 3 / H;
+      const w = Math.max(r.w, mw), h = Math.max(r.h, mh);
+      const box = { x: Math.max(0, Math.min(1 - w, r.x - (w - r.w) / 2)), y: Math.max(0, Math.min(1 - h, r.y - (h - r.h) / 2)), w, h, deg: side.fine };
+      side.rects.push({ ...box, photo: photoCorners(side, box) });
+    }
+    updateButtons();
     redraw();
   };
-  c.addEventListener('pointerup', end);
-  c.addEventListener('pointercancel', end);
+  // On the window, so a release outside the editor still ends the gesture.
+  window.addEventListener('pointerup', (e) => end(e, true));
+  window.addEventListener('pointercancel', (e) => end(e, false));
+  c.addEventListener('lostpointercapture', (e) => end(e, false));
   // Keyboard while adjusting corners: 1-4 pick a corner (Tab keeps its normal
   // job), N the next one, arrows move it by one screen pixel, Shift+arrows by
   // ten, Enter is "Done", Escape lets go of the corner.
   c.addEventListener('keydown', (e) => {
     const s = cur();
-    if (!s.edit || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (!s.edit || held() || e.altKey || e.ctrlKey || e.metaKey) return;
     const moves = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
     if (/^[1-4]$/.test(e.key)) s.sel = Number(e.key) - 1;
     else if (e.key === 'n' || e.key === 'N') s.sel = s.sel === null ? 0 : (s.sel + 1) % 4;
@@ -1080,7 +1339,11 @@ function wireCanvas() {
 }
 
 // ---------- watermark controls ----------
-function updateWmText() { $('wm-text').textContent = wmText(); }
+function updateWmText() {
+  $('wm-text').textContent = wmText();
+  const names = [fileName('', '.pdf'), fileName(t('sideFront'), '.jpg'), fileName(t('sideBack'), '.jpg')];
+  $('save-as').textContent = t('saveAs')(names.join(', '));
+}
 
 function wireWatermark() {
   const bind = (id, key, parse) => {
@@ -1120,19 +1383,36 @@ async function toJpeg(canvas) {
 // carries no metadata in any browser. APP0 (JFIF) only says how to read the
 // pixels, so it stays.
 function stripJpegMetadata(b) {
-  if (b[0] !== 0xff || b[1] !== 0xd8) return b;
+  // Anything other than a well-formed JPEG is refused, rather than passed on
+  // unchecked. Segments are walked by their lengths, scans by their markers.
+  const bad = () => { throw new Error(t('errExport')); };
+  const len = (i) => (b[i + 2] << 8) | b[i + 3];
+  // APP1-APP15, comments, and any APP0 other than the bare 16-byte JFIF
+  // header (an APP0 extension can carry a thumbnail).
+  const isMeta = (i) => {
+    const m = b[i + 1];
+    if (m === 0xfe || (m >= 0xe1 && m <= 0xef)) return true;
+    return m === 0xe0 && !(len(i) === 16 && String.fromCharCode(...b.subarray(i + 4, i + 9)) === 'JFIF\0');
+  };
+  if (b[0] !== 0xff || b[1] !== 0xd8) bad();
   const keep = [b.subarray(0, 2)];
   let i = 2;
-  while (i + 4 <= b.length && b[i] === 0xff) {
-    const marker = b[i + 1];
-    if (marker === 0xda) break; // start of scan: the rest is image data
-    const end = i + 2 + ((b[i + 2] << 8) | b[i + 3]);
-    if (end > b.length) return b; // malformed: leave it as the browser wrote it
-    const isMetadata = (marker >= 0xe1 && marker <= 0xef) || marker === 0xfe;
-    if (!isMetadata) keep.push(b.subarray(i, end));
+  let start = 2;     // first byte not yet copied or dropped
+  let inScan = false;
+  while (i + 1 < b.length) {
+    if (b[i] !== 0xff) { if (!inScan) bad(); i += 1; continue; }
+    const m = b[i + 1];
+    if (m === 0xff) { i += 1; continue; }                                   // fill byte
+    if (inScan && (m === 0x00 || (m >= 0xd0 && m <= 0xd7))) { i += 2; continue; }   // data, restart
+    if (m === 0xd9) { keep.push(b.subarray(start, i + 2)); start = -1; break; }      // end of image
+    if (m === 0x00 || (m >= 0xd0 && m <= 0xd8) || m === 0x01) bad();
+    if (i + 4 > b.length || len(i) < 2 || i + 2 + len(i) > b.length) bad();
+    const end = i + 2 + len(i);
+    if (isMeta(i)) { keep.push(b.subarray(start, i)); start = end; }
+    inScan = m === 0xda;
     i = end;
   }
-  keep.push(b.subarray(i));
+  if (start !== -1) bad();   // no end-of-image marker; anything after it is dropped
   const out = new Uint8Array(keep.reduce((n, p) => n + p.length, 0));
   let o = 0;
   for (const p of keep) { out.set(p, o); o += p.length; }
@@ -1205,29 +1485,32 @@ function save(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
+// Both exports take everything they need (pictures, boxes, file name) before
+// the first wait, so an edit or a photo loaded meanwhile cannot mix in.
 async function exportPdf() {
+  if (state.loading || state.drag || state.corner || state.sides.front.edit || state.sides.back.edit) return;
   const t0 = performance.now();
+  const name = fileName('', '.pdf');
+  const canvases = ['front', 'back'].map((k) => state.sides[k]).filter((s) => s.base).map(renderSide);
+  if (!canvases.length) return;
   const images = [];
-  for (const key of ['front', 'back']) {
-    const s = state.sides[key];
-    if (!s.base) continue;
-    const c = renderSide(s);
+  for (const c of canvases) {
     const bytes = new Uint8Array(await (await toJpeg(c)).arrayBuffer());
     images.push({ bytes, w: c.width, h: c.height });
   }
-  if (!images.length) return;
   const pdf = makePdf(images);
   showTiming(performance.now() - t0);
-  save(pdf, fileName('', '.pdf'));
+  save(pdf, name);
 }
 
 async function exportJpeg(key) {
   const s = state.sides[key];
-  if (!s.base) return;
+  if (state.loading || state.drag || state.corner || s.edit || !s.base) return;
   const t0 = performance.now();
+  const name = fileName(t(key === 'front' ? 'sideFront' : 'sideBack'), '.jpg');
   const blob = await toJpeg(renderSide(s));
   showTiming(performance.now() - t0);
-  save(blob, fileName(t(key === 'front' ? 'sideFront' : 'sideBack'), '.jpg'));
+  save(blob, name);
 }
 
 // ---------- wiring ----------
@@ -1239,46 +1522,40 @@ function init() {
   $('tab-front').addEventListener('click', () => setActive('front'));
   $('tab-back').addEventListener('click', () => setActive('back'));
   $('rotate').addEventListener('click', () => {
+    if (held()) return;
     const s = cur();
     if (!s.bitmap) return;
-    if (s.useCard) {
-      // The card is always landscape: turn it over, and the drawn boxes with it.
-      const before = { quad: s.card.quad, flipped: s.card.flipped };
-      s.card.flipped = !s.card.flipped;
-      s.rects = Card.carry(s.rects.filter((r) => !r.field), before, s.card);
-    } else {
-      s.rotation = (s.rotation + 90) % 360;
-      s.rects = [];
-    }
-    buildBase(s);
-    autoBoxes(s);
+    // The card is always landscape, so it is turned over; the whole photo
+    // turns by a quarter. The drawn boxes turn with it.
+    keepDrawn(s, () => {
+      if (s.useCard) s.card = { ...s.card, flipped: !s.card.flipped };
+      else s.rotation = (s.rotation + 90) % 360;
+    });
     redraw();
   });
   $('corners').addEventListener('click', startCorners);
   $('corners-done').addEventListener('click', finishCorners);
+  $('corners-cancel').addEventListener('click', cancelCorners);
   $('whole').addEventListener('click', () => {
+    if (held()) return;
     const s = cur();
     if (!s.card) return;
-    // The whole photo and the card are different pictures: boxes drawn on one
-    // do not fit the other, so ask before dropping them.
-    if (s.rects.some((r) => !r.field) && !window.confirm(t('dropDrawn'))) return;
-    s.useCard = !s.useCard;
-    s.rects = [];
-    buildBase(s);
-    autoBoxes(s);
+    keepDrawn(s, () => { s.useCard = !s.useCard; });
     syncFine();
     redraw();
   });
   $('model').addEventListener('change', (e) => {
+    if (held()) { e.target.value = cur().choice; return; }
     const s = cur();
+    const prev = s.choice;
     s.choice = e.target.value;
-    if (s.card && s.useCard) rejudge(s, s.card.quad);
+    if (s.card && s.useCard && !rejudge(s, s.card.quad)) { s.choice = prev; e.target.value = prev; }
     redraw();
   });
-  $('fine').addEventListener('input', (e) => { if (cur().bitmap) setFine(cur(), Number(e.target.value)); });
-  $('auto-straight').addEventListener('click', () => { const s = cur(); if (s.bitmap) setFine(s, s.autoFine); });
-  $('undo').addEventListener('click', () => { cur().rects.pop(); redraw(); });
-  $('clear').addEventListener('click', () => { cur().rects = []; redraw(); });
+  $('fine').addEventListener('input', (e) => { if (held()) { syncFine(); return; } if (cur().bitmap) setFine(cur(), Number(e.target.value)); });
+  $('auto-straight').addEventListener('click', () => { const s = cur(); if (!held() && s.bitmap) setFine(s, s.autoFine); });
+  $('undo').addEventListener('click', () => { if (held()) return; cur().rects.pop(); redraw(); });
+  $('clear').addEventListener('click', () => { if (held()) return; cur().rects = []; redraw(); });
   $('gray').addEventListener('change', (e) => {
     state.gray = e.target.checked;
     buildBase(state.sides.front);
@@ -1294,6 +1571,12 @@ function init() {
   if (location.protocol === 'file:') $('offline').hidden = true;
   applyLang(true);
   refreshNet();
+  // Inside another page (the hosted copy forbids it by header; the offline
+  // file cannot), the page refuses photos so no one can trick the user.
+  // The file inputs start disabled in the HTML and are enabled only here.
+  try { state.framed = window.top !== window.self; } catch (_) { state.framed = true; }
+  if (state.framed) showError(t('errFramed'));
+  else for (const k of ['front', 'back']) $(`file-${k}`).disabled = false;
 }
 
 init();
