@@ -513,9 +513,9 @@ function clearCornerError() { showError('', 'corners'); }
 const loads = { front: 0, back: 0 };
 
 async function loadFile(key, file) {
+  if (!file || state.framed) return;
   showError('', key);
   showError('', 'other');
-  if (!file || state.framed) return;
   const gen = ++loads[key];   // a later file for this side replaces this one
   state.loading += 1;
   updateButtons();
@@ -578,6 +578,7 @@ async function readSide(key, file, gen) {
   // dropped: it belongs to the old picture.
   if (state.drag && state.drag.side === old) { state.drag = null; updateButtons(); }
   if (state.active === key) state.corner = null;
+  if (old.edit) showError('', 'corners');   // its corner editor goes with it
   state.sides[key] = n;
   if (old.bitmap) old.bitmap.close();
   $(`hint-${key}`).textContent = file.name;
@@ -1294,12 +1295,11 @@ function wireCanvas() {
     // The box goes to the side it was drawn on, and only if that photo is
     // still the one loaded (a new photo replaces the side object).
     const live = side === state.sides.front || side === state.sides.back;
-    // A tap (under 3 screen pixels both ways) is not a box. Any real drag is
-    // kept as drawn, made at least 3 image pixels thick, so a small or thin
-    // box is never lost.
+    // Only a tap that did not move at all is not a box. Any drag, however
+    // small, is kept as drawn and made at least 3 image pixels thick: a box
+    // the user saw while drawing is never dropped when the finger lifts.
     const W = side.base ? side.base.width : 1, H = side.base ? side.base.height : 1;
-    const rc = c.getBoundingClientRect();
-    if (commit && live && (r.w * rc.width >= 3 || r.h * rc.height >= 3)) {
+    if (commit && live && (r.w > 0 || r.h > 0)) {
       const mw = 3 / W, mh = 3 / H;
       const w = Math.max(r.w, mw), h = Math.max(r.h, mh);
       const box = { x: Math.max(0, Math.min(1 - w, r.x - (w - r.w) / 2)), y: Math.max(0, Math.min(1 - h, r.y - (h - r.h) / 2)), w, h, deg: side.fine };
