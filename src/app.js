@@ -477,6 +477,8 @@ async function imageSize(file, kind, alive = () => true) {
     if (!has(at, 2)) await fetchAt(at);
     if (block[at - blockAt] !== 0xff) return null;
     if (block[at + 1 - blockAt] === 0xff) { at += 1; continue; }   // fill byte
+    const solo = block[at + 1 - blockAt];
+    if (solo === 0x01 || (solo >= 0xd0 && solo <= 0xd7)) { at += 2; continue; }   // TEM, RSTn: no length
     if (!has(at, 9)) { await fetchAt(at); if (!has(at, 4)) return null; }
     const b = (k) => block[at + k - blockAt];
     const m = b(1);
@@ -979,8 +981,8 @@ function syncFine() {
   const s = cur();
   $('fine').value = String(s.fine);
   $('fine-val').textContent = `${s.fine > 0 ? '+' : ''}${s.fine.toFixed(1)}°`;
-  $('fine').disabled = !s.base || s.useCard;
-  $('auto-straight').disabled = !s.base || s.useCard;
+  $('fine').disabled = held() || !s.base || s.useCard;
+  $('auto-straight').disabled = held() || !s.base || s.useCard;
 }
 
 function wmText() {
@@ -1126,7 +1128,7 @@ function drawLoupe(s, c, ctx, q, i) {
 
 function startCorners() {
   const s = cur();
-  if (!s.pix) return;
+  if (!s.pix || held()) return;
   const q = s.card ? s.card.quad : Card.defaultQuad(s.pix.w, s.pix.h);
   s.edit = q.map((p) => ({ x: p.x, y: p.y }));
   s.sel = null;
@@ -1137,16 +1139,14 @@ function startCorners() {
 // Leaves corner editing without changing anything.
 function cancelCorners() {
   const s = cur();
-  if (!s.edit) return;
+  if (!s.edit || held()) return;
   s.edit = null;
-  state.corner = null;
-  showError('');
   redraw();
 }
 
 function finishCorners() {
   const s = cur();
-  if (!s.edit) return;
+  if (!s.edit || held()) return;
   const q = s.edit;
   // Corners that do not make a card stay in edit mode; nothing changes.
   if (!goodQuad(s, q)) { showError(t('errCorners')); redraw(); return; }
@@ -1180,11 +1180,18 @@ function setActive(key) {
   redraw();
 }
 
+// A box or a corner is being dragged. Nothing may change the picture under
+// it until it is let go.
+const held = () => !!(state.drag || state.corner);
+
 function updateButtons() {
   const s = cur();
-  $('undo').disabled = !s.rects.length;
-  $('clear').disabled = !s.rects.length;
-  $('rotate').disabled = !s.base;
+  $('undo').disabled = held() || !s.rects.length;
+  $('clear').disabled = held() || !s.rects.length;
+  $('rotate').disabled = held() || !s.base;
+  for (const id of ['corners', 'whole', 'model', 'corners-done', 'corners-cancel']) $(id).disabled = held();
+  $('fine').disabled = held() || !s.base || s.useCard;
+  $('auto-straight').disabled = held() || !s.base || s.useCard;
   // Not while a photo loads, or while a box or corner is being dragged: the
   // file must be what the editor shows once the finger is lifted.
   // Nor while corners are being adjusted: the outline shown is not applied
@@ -1213,6 +1220,7 @@ function wireCanvas() {
   const pixPoint = (e, s) => { const p = pointerPos(e); return { x: p.x * s.pix.w, y: p.y * s.pix.h }; };
   c.addEventListener('pointerdown', (e) => {
     const s = cur();
+    if (held()) return;   // one gesture at a time, by one finger
     if (s.edit) {
       const p = pixPoint(e, s);
       let best = -1;
@@ -1228,7 +1236,7 @@ function wireCanvas() {
       redraw();
       return;
     }
-    if (!s.base || state.drag) return;   // one box at a time, by one finger
+    if (!s.base) return;
     e.preventDefault();
     try { c.setPointerCapture(e.pointerId); } catch (_) { /* keeps working without capture */ }
     const p = pointerPos(e);
@@ -1251,26 +1259,32 @@ function wireCanvas() {
     state.drag.y1 = p.y;
     redraw();
   });
-  const end = (e) => {
+  // Let go: the box is committed where the finger lifted. An interrupted
+  // gesture (cancelled, or capture lost) is dropped, never committed short.
+  const end = (e, commit) => {
     if (state.corner) {
       if (state.corner.id !== e.pointerId) return;
-      state.corner = null; announceCorner(cur()); updateButtons(); redraw(); return; }
+      state.corner = null; announceCorner(cur()); updateButtons(); redraw(); return;
+    }
     if (!state.drag || state.drag.id !== e.pointerId) return;
+    if (commit) { const p = pointerPos(e); state.drag.x1 = p.x; state.drag.y1 = p.y; }
     const r = normRect(state.drag);
     const side = state.drag.side;
     state.drag = null;
     // The box goes to the side it was drawn on, and only if that photo is
     // still the one loaded (a new photo replaces the side object).
     const live = side === state.sides.front || side === state.sides.back;
-    if (live && r.w > 0.004 && r.h > 0.004) {
+    if (commit && live && r.w > 0.004 && r.h > 0.004) {
       const box = { x: r.x, y: r.y, w: r.w, h: r.h, deg: side.fine };
       side.rects.push({ ...box, photo: photoCorners(side, box) });
     }
     updateButtons();
     redraw();
   };
-  c.addEventListener('pointerup', end);
-  c.addEventListener('pointercancel', end);
+  // On the window, so a release outside the editor still ends the gesture.
+  window.addEventListener('pointerup', (e) => end(e, true));
+  window.addEventListener('pointercancel', (e) => end(e, false));
+  c.addEventListener('lostpointercapture', (e) => end(e, false));
   // Keyboard while adjusting corners: 1-4 pick a corner (Tab keeps its normal
   // job), N the next one, arrows move it by one screen pixel, Shift+arrows by
   // ten, Enter is "Done", Escape lets go of the corner.
@@ -1481,6 +1495,7 @@ function init() {
   $('tab-front').addEventListener('click', () => setActive('front'));
   $('tab-back').addEventListener('click', () => setActive('back'));
   $('rotate').addEventListener('click', () => {
+    if (held()) return;
     const s = cur();
     if (!s.bitmap) return;
     // The card is always landscape, so it is turned over; the whole photo
@@ -1495,6 +1510,7 @@ function init() {
   $('corners-done').addEventListener('click', finishCorners);
   $('corners-cancel').addEventListener('click', cancelCorners);
   $('whole').addEventListener('click', () => {
+    if (held()) return;
     const s = cur();
     if (!s.card) return;
     keepDrawn(s, () => { s.useCard = !s.useCard; });
@@ -1502,16 +1518,17 @@ function init() {
     redraw();
   });
   $('model').addEventListener('change', (e) => {
+    if (held()) { e.target.value = cur().choice; return; }
     const s = cur();
     const prev = s.choice;
     s.choice = e.target.value;
     if (s.card && s.useCard && !rejudge(s, s.card.quad)) { s.choice = prev; e.target.value = prev; }
     redraw();
   });
-  $('fine').addEventListener('input', (e) => { if (cur().bitmap) setFine(cur(), Number(e.target.value)); });
-  $('auto-straight').addEventListener('click', () => { const s = cur(); if (s.bitmap) setFine(s, s.autoFine); });
-  $('undo').addEventListener('click', () => { cur().rects.pop(); redraw(); });
-  $('clear').addEventListener('click', () => { cur().rects = []; redraw(); });
+  $('fine').addEventListener('input', (e) => { if (held()) { syncFine(); return; } if (cur().bitmap) setFine(cur(), Number(e.target.value)); });
+  $('auto-straight').addEventListener('click', () => { const s = cur(); if (!held() && s.bitmap) setFine(s, s.autoFine); });
+  $('undo').addEventListener('click', () => { if (held()) return; cur().rects.pop(); redraw(); });
+  $('clear').addEventListener('click', () => { if (held()) return; cur().rects = []; redraw(); });
   $('gray').addEventListener('change', (e) => {
     state.gray = e.target.checked;
     buildBase(state.sides.front);

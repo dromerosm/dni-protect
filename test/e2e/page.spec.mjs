@@ -820,3 +820,34 @@ test('a second finger cannot end the first one\'s box, or switch sides', async (
   await expect(page.locator('#dl-front')).toBeEnabled();
   await expect(page.locator('#undo')).toBeEnabled();
 });
+
+test('a box ends where the finger lifts, and an interrupted one is dropped', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#file-front').setInputFiles({ name: 'dni.jpg', mimeType: 'image/jpeg', buffer: await syntheticDni(page, 3) });
+  await expect(page.locator('#card-status')).toContainText('DNI 3.0');
+  await plainColours(page);
+  await page.locator('#preview').scrollIntoViewIfNeeded();
+  const r = await page.locator('#preview').boundingBox();
+  const at = (u, v) => ({ clientX: r.x + r.width * u, clientY: r.y + r.height * v, bubbles: true, pointerId: 7, isPrimary: true, button: 0 });
+  // Down at one corner of the CAN, a single move part of the way, then the
+  // release at the far corner: the whole CAN is covered.
+  await page.evaluate(([a, b, c]) => {
+    const el = document.getElementById('preview');
+    el.dispatchEvent(new PointerEvent('pointerdown', a));
+    el.dispatchEvent(new PointerEvent('pointermove', b));
+    el.dispatchEvent(new PointerEvent('pointerup', c));
+  }, [at(0.79, 0.81), at(0.85, 0.85), at(0.99, 0.95)]);
+  expect((await colours(page, (await download(page, '#dl-front')).bytes)).red).toBe(0);
+  await page.locator('#undo').click();
+  // A cancelled gesture adds nothing, and the picture cannot change under it.
+  await page.evaluate(([a, b]) => {
+    const el = document.getElementById('preview');
+    el.dispatchEvent(new PointerEvent('pointerdown', a));
+    el.dispatchEvent(new PointerEvent('pointermove', b));
+  }, [at(0.79, 0.81), at(0.99, 0.95)]);
+  for (const id of ['#rotate', '#whole', '#corners', '#undo']) await expect(page.locator(id)).toBeDisabled();
+  await page.evaluate((b) => document.getElementById('preview').dispatchEvent(new PointerEvent('pointercancel', b)), at(0.99, 0.95));
+  await expect(page.locator('#rotate')).toBeEnabled();
+  await expect(page.locator('#undo')).toBeDisabled();
+  expect((await colours(page, (await download(page, '#dl-front')).bytes)).red).toBeGreaterThan(100);
+});
