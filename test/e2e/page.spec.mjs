@@ -535,6 +535,120 @@ test('says what each file will be called, and keeps typed text to itself', async
   await page.locator('#profile-hotel').click();
   await page.locator('#file-front').setInputFiles({ name: 'dni.jpg', mimeType: 'image/jpeg', buffer: await syntheticDni(page, 2) });
   await expect(page.locator('#card-status')).toContainText('alquiler de coches');
+  await expect(page.locator('#card-status')).toContainText('grabado en láser');
+});
+
+// Pure black pixels in the editor: the area the boxes cover.
+const blackPixels = (page) => page.evaluate(() => {
+  const c = document.getElementById('preview');
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  let n = 0;
+  for (let i = 0; i < d.length; i += 4) if (d[i] === 0 && d[i + 1] === 0 && d[i + 2] === 0) n += 1;
+  return n / (c.width * c.height);
+});
+
+test('a drawn box does not grow when the picture changes back and forth', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#file-front').setInputFiles({ name: 'dni.jpg', mimeType: 'image/jpeg', buffer: await syntheticDni(page, 8) });
+  await expect(page.locator('#card-status')).toContainText('DNI 3.0');
+  await plainColours(page);
+  await drawBox(page, 0.55, 0.3, 0.75, 0.45);
+  const first = await blackPixels(page);
+  expect(first).toBeGreaterThan(0.02);
+  for (let i = 0; i < 4; i += 1) {
+    await page.locator('#whole').click();
+    await page.locator('#rotate').click();
+    await page.locator('#whole').click();
+  }
+  await page.locator('#gray').uncheck();
+  expect(await blackPixels(page)).toBeLessThan(first * 1.05);
+});
+
+test('corners that do not make a card change nothing', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#file-front').setInputFiles({ name: 'dni.jpg', mimeType: 'image/jpeg', buffer: await syntheticDni(page, 3) });
+  await expect(page.locator('#card-status')).toContainText('DNI 3.0');
+  await plainColours(page);
+  await drawBox(page, 0.79, 0.81, 0.99, 0.95);
+  // All four corners pushed to the left edge: a line, not a card.
+  await page.locator('#corners').click();
+  for (const k of ['1', '2', '3', '4']) {
+    await page.keyboard.press(k);
+    for (let i = 0; i < 150; i += 1) await page.keyboard.press('Shift+ArrowLeft');
+  }
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#error')).toContainText('no forman una tarjeta');
+  await expect(page.locator('#corners-done')).toBeVisible();
+  const out = await colours(page, (await download(page, '#dl-front')).bytes);
+  expect(out.red).toBe(0);
+  expect(out.green).toBeGreaterThan(500);
+});
+
+test('a photo that fails while it is prepared changes nothing', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#file-front').setInputFiles({ name: 'dni.jpg', mimeType: 'image/jpeg', buffer: await syntheticDni(page, 3) });
+  await expect(page.locator('#card-status')).toContainText('DNI 3.0');
+  await plainColours(page);
+  await drawBox(page, 0.79, 0.81, 0.99, 0.95);
+  const next = await syntheticCard(page, 5);
+  // The browser fails to read pixels once, in the middle of preparing it.
+  await page.evaluate(() => {
+    const real = CanvasRenderingContext2D.prototype.getImageData;
+    CanvasRenderingContext2D.prototype.getImageData = function (...a) {
+      CanvasRenderingContext2D.prototype.getImageData = real;
+      throw new Error('simulated failure');
+    };
+  });
+  await page.locator('#file-front').setInputFiles({ name: 'other.jpg', mimeType: 'image/jpeg', buffer: next });
+  await expect(page.locator('#error')).toContainText('no es una imagen');
+  await expect(page.locator('#hint-front')).toHaveText('dni.jpg');
+  const out = await colours(page, (await download(page, '#dl-front')).bytes);
+  expect(out.red).toBe(0);
+  expect(out.green).toBeGreaterThan(500);
+});
+
+test('a box being drawn stays on its side while the other side loads', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#file-front').setInputFiles({ name: 'dni.jpg', mimeType: 'image/jpeg', buffer: await syntheticDni(page, 3) });
+  await expect(page.locator('#card-status')).toContainText('DNI 3.0');
+  await plainColours(page);
+  const back = await syntheticCard(page, 2);
+  await page.locator('#preview').scrollIntoViewIfNeeded();
+  const box = await page.locator('#preview').boundingBox();
+  await page.mouse.move(box.x + box.width * 0.79, box.y + box.height * 0.81);
+  await page.mouse.down();
+  await page.locator('#file-back').setInputFiles({ name: 'back.jpg', mimeType: 'image/jpeg', buffer: back });
+  await expect(page.locator('#hint-back')).toHaveText('back.jpg');
+  await page.mouse.move(box.x + box.width * 0.99, box.y + box.height * 0.95, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.locator('#tab-front')).toHaveAttribute('aria-selected', 'true');
+  expect(await redPixels(page)).toBe(0);
+});
+
+test('only JPG, PNG and WebP are opened', async ({ page }) => {
+  await page.goto('/');
+  // A valid BMP the browser could decode: refused by its first bytes.
+  const bmp = Buffer.alloc(70);
+  bmp.write('BM', 0); bmp.writeUInt32LE(70, 2); bmp.writeUInt32LE(54, 10); bmp.writeUInt32LE(40, 14);
+  bmp.writeInt32LE(4, 18); bmp.writeInt32LE(4, 22); bmp.writeUInt16LE(1, 26); bmp.writeUInt16LE(8, 28);
+  await page.locator('#file-front').setInputFiles({ name: 'photo.jpg', mimeType: 'image/jpeg', buffer: bmp });
+  await expect(page.locator('#error')).toContainText('no es una imagen');
+  // A WebP card goes through, where the browser can write WebP.
+  const webp = await page.evaluate(async () => {
+    const c = document.createElement('canvas'); c.width = 1200; c.height = 800;
+    const x = c.getContext('2d'); x.fillStyle = '#ddd'; x.fillRect(0, 0, 1200, 800); x.fillStyle = '#ff0000'; x.fillRect(500, 300, 200, 200);
+    const b = await new Promise((r) => c.toBlob(r, 'image/webp', 0.9));
+    if (b.type !== 'image/webp') return null;
+    const u = new Uint8Array(await b.arrayBuffer()); let s = ''; for (const v of u) s += String.fromCharCode(v); return btoa(s);
+  });
+  if (!webp) return;   // WebKit cannot write WebP to make the test file
+  await page.locator('#file-front').setInputFiles({ name: 'card.webp', mimeType: 'image/webp', buffer: Buffer.from(webp, 'base64') });
+  await expect(page.locator('#hint-front')).toHaveText('card.webp');
+  await expect(page.locator('#error')).toBeHidden();
+  await wholePhoto(page);
+  await plainColours(page);
+  await drawBox(page, 0.35, 0.3, 0.65, 0.7);
+  expect((await colours(page, (await download(page, '#dl-front')).bytes)).red).toBe(0);
 });
 
 test('the downloaded offline copy protects itself when opened from disk', async ({ page }, info) => {
@@ -555,6 +669,18 @@ test('the downloaded offline copy protects itself when opened from disk', async 
     return { fetched, ran: !!window.__ran };
   });
   expect(tried).toEqual({ fetched: 'blocked', ran: false });
+  // The policy the browser applies is exactly the hosted one, minus the
+  // header-only frame-ancestors.
+  const header = (await readFile('dist/_headers', 'utf8')).match(/Content-Security-Policy: (.+); frame-ancestors 'none'/)[1];
+  expect(await page.evaluate(() => document.querySelector('head > meta[http-equiv="Content-Security-Policy"]').content)).toBe(header);
+  // The whole flow works from disk: a card in, the CAN covered in the JPG.
+  await page.locator('#profile-hotel').click();
+  await page.locator('#file-front').setInputFiles({ name: 'dni.jpg', mimeType: 'image/jpeg', buffer: await syntheticDni(page, 4) });
+  await expect(page.locator('#card-status')).toContainText('DNI 3.0');
+  await plainColours(page);
+  const out = await colours(page, (await download(page, '#dl-front')).bytes);
+  expect(out.red).toBe(0);
+  expect(out.green).toBeGreaterThan(500);
   await expect(page.locator('#blockedCount')).not.toHaveText('0');
   expect(requests).toEqual([]);
   // Inside another page, it refuses photos.

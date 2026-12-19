@@ -124,15 +124,16 @@ const I18N = {
     repo: 'Código fuente y auditoría en GitHub',
     howLink: 'Cómo funciona',
     footer: 'Sin servidor, sin cookies, sin analítica. Puedes comprobarlo en las herramientas de desarrollo del navegador, pestaña Red.',
-    formatsHelp: 'Formatos: JPG, PNG o WebP. Las fotos HEIC del iPhone no se admiten: en el iPhone, elige Ajustes > Cámara > Formatos > Más compatible; en el Mac, abre la foto en Vista Previa y usa Archivo > Exportar como JPEG.',
+    formatsHelp: 'Formatos: JPG, PNG o WebP. Las fotos HEIC del iPhone no se admiten. En el iPhone, elegir la foto desde esta página suele entregarla ya como JPG; para las fotos que hagas a partir de ahora, Ajustes > Cámara > Formatos > Más compatible. En el Mac, abre la foto en Vista Previa y usa Archivo > Exportar como JPEG.',
     errPdf: 'Solo se aceptan imágenes JPG, PNG o WebP. Si tienes un PDF, haz una captura o expórtalo como imagen.',
     errFormat: 'Este archivo no es una imagen JPG, PNG o WebP que el navegador pueda abrir.',
-    errHeic: 'Las fotos HEIC no se admiten. Conviértela a JPG antes: en el Mac, ábrela en Vista Previa y usa Archivo > Exportar; en el iPhone, Ajustes > Cámara > Formatos > Más compatible.',
+    errHeic: 'Las fotos HEIC no se admiten. Conviértela a JPG antes: en el Mac, ábrela en Vista Previa y usa Archivo > Exportar como JPEG. En el iPhone, elígela desde esta página, que suele recibirla ya como JPG.',
+    errCorners: 'Esas esquinas no forman una tarjeta: muévelas hasta las cuatro esquinas de la tarjeta. Las cajas siguen como estaban.',
     errTooBig: 'La imagen es demasiado grande (máximo 40 MB y 50 megapíxeles).',
     errTooSmall: 'La imagen es demasiado pequeña para ver una tarjeta.',
     errExport: 'No se ha podido generar el archivo. Prueba de nuevo o con otro navegador.',
     errFramed: 'Esta página no funciona dentro de otra página. Ábrela directamente.',
-    cardRental: 'Si la copia es para un alquiler de coches, tapa tú también el número de soporte: esta propuesta tapa lo que un hotel no necesita.',
+    cardRental: 'Si la copia es para un alquiler de coches, tapa tú también el número de soporte. En el DNI 3.0 y 4.0 aparece dos veces en el anverso: junto a los demás datos y grabado en láser arriba a la derecha. Esta propuesta solo tapa lo que un hotel no necesita.',
     saveAs: (names) => `Se guardará como: ${names}. El nombre incluye el destinatario que escribiste en la marca de agua.`,
     timing: (ms) => `Último procesado: ${ms} ms en este dispositivo.`,
     filePrefix: 'DNI',
@@ -250,15 +251,16 @@ const I18N = {
     repo: 'Source code and audit on GitHub',
     howLink: 'How it works',
     footer: 'No server, no cookies, no analytics. You can check it in your browser developer tools, Network tab.',
-    formatsHelp: 'Formats: JPG, PNG or WebP. iPhone HEIC photos are not accepted: on the iPhone, choose Settings > Camera > Formats > Most Compatible; on a Mac, open the photo in Preview and use File > Export as JPEG.',
+    formatsHelp: 'Formats: JPG, PNG or WebP. iPhone HEIC photos are not accepted. On the iPhone, choosing the photo from this page usually hands it over as JPG; for the photos you take from now on, Settings > Camera > Formats > Most Compatible. On a Mac, open the photo in Preview and use File > Export as JPEG.',
     errPdf: 'Only JPG, PNG or WebP images are accepted. If you have a PDF, take a screenshot or export it as an image.',
     errFormat: 'This file is not a JPG, PNG or WebP image your browser can open.',
-    errHeic: 'HEIC photos are not accepted. Convert it to JPG first: on a Mac, open it in Preview and use File > Export; on the iPhone, Settings > Camera > Formats > Most Compatible.',
+    errHeic: 'HEIC photos are not accepted. Convert it to JPG first: on a Mac, open it in Preview and use File > Export as JPEG. On the iPhone, choose it from this page, which usually receives it as JPG.',
+    errCorners: 'Those corners do not make a card: move them to the four corners of the card. The boxes stay as they were.',
     errTooBig: 'The image is too large (40 MB and 50 megapixels at most).',
     errTooSmall: 'The image is too small to show a card.',
     errExport: 'Could not create the file. Try again or use another browser.',
     errFramed: 'This page does not work inside another page. Open it directly.',
-    cardRental: 'If the copy is for a car rental, also cover the support number yourself: this proposal covers what a hotel does not need.',
+    cardRental: 'If the copy is for a car rental, also cover the support number yourself. On the DNI 3.0 and 4.0 it appears twice on the front: next to the other details and laser-engraved at the top right. This proposal only covers what a hotel does not need.',
     saveAs: (names) => `It will be saved as: ${names}. The name includes the recipient you typed in the watermark.`,
     timing: (ms) => `Last processing: ${ms} ms on this device.`,
     filePrefix: 'ID',
@@ -429,11 +431,48 @@ async function sniff(file) {
   const b = new Uint8Array(await file.slice(0, 16).arrayBuffer());
   const ascii = (i, j) => String.fromCharCode(...b.slice(i, j));
   if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpeg';
-  if (b[0] === 0x89 && ascii(1, 4) === 'PNG') return 'png';
+  if ([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((v, i) => b[i] === v)) return 'png';
   if (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') return 'webp';
   if (ascii(4, 8) === 'ftyp' && /^(heic|heix|heim|heis|hevc|hevx|mif1|msf1)$/.test(ascii(8, 12))) return 'heic';
   if (ascii(0, 5) === '%PDF-') return 'pdf';
   return '';
+}
+
+// Width and height from the file's own header, read before the browser
+// decodes it, so an oversized image is refused without being decoded.
+// Returns null when the header cannot be read.
+async function imageSize(file, kind) {
+  const read = async (at, n) => new Uint8Array(await file.slice(at, at + n).arrayBuffer());
+  if (kind === 'png') {
+    const b = await read(16, 8);
+    if (b.length < 8) return null;
+    const be = (i) => ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
+    return { w: be(0), h: be(4) };
+  }
+  if (kind === 'webp') {
+    const b = await read(12, 20);
+    if (b.length < 18) return null;
+    const tag = String.fromCharCode(...b.slice(0, 4));
+    if (tag === 'VP8 ' && b.length >= 18) return { w: (b[14] | (b[15] << 8)) & 0x3fff, h: (b[16] | (b[17] << 8)) & 0x3fff };
+    if (tag === 'VP8L') return { w: 1 + (b[9] | ((b[10] & 0x3f) << 8)), h: 1 + ((b[10] >> 6) | (b[11] << 2) | ((b[12] & 0x0f) << 10)) };
+    if (tag === 'VP8X' && b.length >= 18) return { w: 1 + (b[12] | (b[13] << 8) | (b[14] << 16)), h: 1 + (b[15] | (b[16] << 8) | (b[17] << 16)) };
+    return null;
+  }
+  // JPEG: walk the segments to the first start-of-frame marker.
+  let at = 2;
+  for (let n = 0; n < 1000 && at + 4 <= file.size; n += 1) {
+    const b = await read(at, 9);
+    if (b[0] !== 0xff) return null;
+    const m = b[1];
+    if (m === 0xff) { at += 1; continue; }   // fill byte
+    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) {
+      return b.length >= 9 ? { w: (b[7] << 8) | b[8], h: (b[5] << 8) | b[6] } : null;
+    }
+    const len = (b[2] << 8) | b[3];
+    if (len < 2) return null;
+    at += 2 + len;
+  }
+  return null;
 }
 
 // ---------- loading ----------
@@ -453,6 +492,8 @@ async function loadFile(key, file) {
   updateButtons();
   try {
     await readSide(key, file, gen);
+  } catch (_) {
+    if (gen === loads[key]) showError(t('errFormat'));
   } finally {
     state.loading -= 1;
     updateButtons();
@@ -464,21 +505,30 @@ async function loadFile(key, file) {
 // that fails half way can never leave the old picture without its boxes.
 async function readSide(key, file, gen) {
   const tLoad = performance.now();
+  // Only the latest selection for this side may report or change anything.
+  const current = () => gen === loads[key];
+  const fail = (msg) => { if (current()) showError(t(msg)); };
   const kind = await sniff(file);
-  if (kind === 'pdf') { showError(t('errPdf')); return; }
-  if (kind === 'heic') { showError(t('errHeic')); return; }
-  if (!kind) { showError(t('errFormat')); return; }
-  if (file.size > MAX_FILE_BYTES) { showError(t('errTooBig')); return; }
+  if (!current()) return;
+  if (kind === 'pdf') { fail('errPdf'); return; }
+  if (kind === 'heic') { fail('errHeic'); return; }
+  if (!kind) { fail('errFormat'); return; }
+  if (file.size > MAX_FILE_BYTES) { fail('errTooBig'); return; }
+  const size = await imageSize(file, kind);
+  if (!current()) return;
+  if (!size) { fail('errFormat'); return; }
+  if (size.w * size.h > MAX_PIXELS) { fail('errTooBig'); return; }
+  if (Math.min(size.w, size.h) < MIN_SIDE) { fail('errTooSmall'); return; }
   let bmp;
   try {
     bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
   } catch (_) {
-    showError(t('errFormat'));
+    fail('errFormat');
     return;
   }
-  if (gen !== loads[key]) { bmp.close(); return; }
-  if (bmp.width * bmp.height > MAX_PIXELS) { bmp.close(); showError(t('errTooBig')); return; }
-  if (Math.min(bmp.width, bmp.height) < MIN_SIDE) { bmp.close(); showError(t('errTooSmall')); return; }
+  if (!current()) { bmp.close(); return; }
+  if (bmp.width * bmp.height > MAX_PIXELS) { bmp.close(); fail('errTooBig'); return; }
+  if (Math.min(bmp.width, bmp.height) < MIN_SIDE) { bmp.close(); fail('errTooSmall'); return; }
   const n = newSide();
   try {
     n.bitmap = bmp;
@@ -490,9 +540,10 @@ async function readSide(key, file, gen) {
     autoBoxes(n);
   } catch (_) {
     bmp.close();
-    showError(t('errFormat'));
+    fail('errFormat');
     return;
   }
+  if (!current()) { bmp.close(); return; }
   const old = state.sides[key];
   state.sides[key] = n;
   if (old.bitmap) old.bitmap.close();
@@ -501,7 +552,9 @@ async function readSide(key, file, gen) {
   $(`drop-${key}`).classList.add('loaded');
   showTiming(performance.now() - tLoad);  // decode + find + rotate + scale + grayscale
   for (const id of ['editor', 'mark', 'export']) $(id).hidden = false;
-  setActive(key);
+  // Not while a box or a corner is being dragged: it stays on its own side.
+  if (state.drag || state.corner) updateButtons();
+  else setActive(key);
 }
 
 function wireDrop(key) {
@@ -585,24 +638,59 @@ function frameOf(s) {
 }
 
 // Runs `change` (which alters the side's picture) and moves the boxes the
-// user drew onto the new picture. Each box becomes the bounding box of its
-// moved corners, so it covers at least what it covered. Boxes are not cut at
-// the picture's edge: moving a corner back brings them back whole.
+// user drew onto the new picture. Each box remembers the four photo corners it
+// was first placed from, and is drawn as their bounding box in the current
+// picture: it covers at least what it covered, and repeated changes never make
+// it grow. Boxes are not cut at the picture's edge, so moving a corner back
+// brings them back whole. All or nothing: if the new picture cannot be built
+// or a box cannot be placed on it, the side is left exactly as it was.
 function keepDrawn(s, change) {
   const W = s.base ? s.base.width : 1, H = s.base ? s.base.height : 1;
+  const saved = { rotation: s.rotation, useCard: s.useCard, card: s.card, rects: s.rects, base: s.base };
   const before = frameOf(s);
-  const drawn = s.rects.filter((r) => !r.field).map((r) => (before.card ? r : placeRect(s, r, W, H)));
-  change();
-  const after = frameOf(s);
-  s.rects = drawn.map((r) => {
-    const pts = [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]]
-      .map(([u, v]) => { const p = before.toPix(u, v); return after.fromPix(p.x, p.y); });
-    const x0 = Math.min(...pts.map((p) => p.x)), x1 = Math.max(...pts.map((p) => p.x));
-    const y0 = Math.min(...pts.map((p) => p.y)), y1 = Math.max(...pts.map((p) => p.y));
-    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0, deg: after.card ? 0 : s.fine };
-  }).filter((r) => r.w > 0 && r.h > 0);
-  buildBase(s);
-  autoBoxes(s);
+  const drawn = s.rects.filter((r) => !r.field).map((r) => {
+    if (r.photo) return r.photo;
+    const p = before.card ? r : placeRect(s, r, W, H);
+    return [[p.x, p.y], [p.x + p.w, p.y], [p.x + p.w, p.y + p.h], [p.x, p.y + p.h]].map(([u, v]) => before.toPix(u, v));
+  });
+  try {
+    change();
+    const after = frameOf(s);
+    const rects = drawn.map((photo) => {
+      const pts = photo.map((p) => after.fromPix(p.x, p.y));
+      const x0 = Math.min(...pts.map((p) => p.x)), x1 = Math.max(...pts.map((p) => p.x));
+      const y0 = Math.min(...pts.map((p) => p.y)), y1 = Math.max(...pts.map((p) => p.y));
+      return { x: x0, y: y0, w: x1 - x0, h: y1 - y0, deg: after.card ? 0 : s.fine, photo };
+    });
+    const ok = (v) => Number.isFinite(v) && Math.abs(v) < 1e4;
+    if (drawn.some((ph) => !ph.every((p) => ok(p.x) && ok(p.y)))
+      || rects.some((r) => ![r.x, r.y, r.w, r.h].every(ok) || r.w <= 0 || r.h <= 0)) throw new Error('box');
+    s.rects = rects;
+    buildBase(s);
+    autoBoxes(s);
+    return true;
+  } catch (_) {
+    Object.assign(s, saved);
+    showError(t('errCorners'));
+    return false;
+  }
+}
+
+// Four corners that make a usable card outline: a convex quadrilateral
+// covering at least 1% of the photo.
+function goodQuad(s, quad) {
+  const q = Card.orderQuad(quad);
+  let sign = 0;
+  for (let i = 0; i < 4; i += 1) {
+    const a = q[i], b = q[(i + 1) % 4], c = q[(i + 2) % 4];
+    const cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+    if (!Number.isFinite(cross) || Math.abs(cross) < 1e-6) return false;
+    if (sign && Math.sign(cross) !== sign) return false;
+    sign = Math.sign(cross);
+  }
+  let area = 0;
+  for (let i = 0; i < 4; i += 1) area += q[i].x * q[(i + 1) % 4].y - q[(i + 1) % 4].x * q[i].y;
+  return Math.abs(area) / 2 >= 0.01 * s.pix.w * s.pix.h;
 }
 
 function toGray(d) {
@@ -659,7 +747,7 @@ function autoBoxes(s) {
 // Starts the card again from new corners or a new model choice. Boxes the
 // user drew keep covering the same spot of the photo.
 function rejudge(s, quad) {
-  keepDrawn(s, () => {
+  return keepDrawn(s, () => {
     s.card = Card.judge(s.pix, Card.orderQuad(quad), s.key, s.choice);
     s.useCard = true;
   });
@@ -1005,9 +1093,12 @@ function finishCorners() {
   const s = cur();
   if (!s.edit) return;
   const q = s.edit;
+  // Corners that do not make a card stay in edit mode; nothing changes.
+  if (!goodQuad(s, q)) { showError(t('errCorners')); redraw(); return; }
   s.edit = null;
   state.corner = null;
-  rejudge(s, q);
+  if (!rejudge(s, q)) s.edit = q;
+  else showError('');
   redraw();
   $('corners').focus({ preventScroll: true });
 }
@@ -1078,7 +1169,7 @@ function wireCanvas() {
     e.preventDefault();
     c.setPointerCapture(e.pointerId);
     const p = pointerPos(e);
-    state.drag = { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+    state.drag = { x0: p.x, y0: p.y, x1: p.x, y1: p.y, side: s };
   });
   c.addEventListener('pointermove', (e) => {
     const s = cur();
@@ -1100,8 +1191,12 @@ function wireCanvas() {
     if (state.corner) { state.corner = null; announceCorner(cur()); redraw(); return; }
     if (!state.drag) return;
     const r = normRect(state.drag);
+    const side = state.drag.side;
     state.drag = null;
-    if (r.w > 0.004 && r.h > 0.004) cur().rects.push({ ...r, deg: cur().fine });
+    // The box goes to the side it was drawn on, and only if that photo is
+    // still the one loaded (a new photo replaces the side object).
+    const live = side === state.sides.front || side === state.sides.back;
+    if (live && r.w > 0.004 && r.h > 0.004) side.rects.push({ x: r.x, y: r.y, w: r.w, h: r.h, deg: side.fine });
     redraw();
   };
   c.addEventListener('pointerup', end);
@@ -1186,13 +1281,22 @@ function stripJpegMetadata(b) {
   while (i + 4 <= b.length && b[i] === 0xff) {
     const marker = b[i + 1];
     if (marker === 0xda) break; // start of scan: the rest is image data
-    const end = i + 2 + ((b[i + 2] << 8) | b[i + 3]);
-    if (end > b.length) bad();
+    const len = (b[i + 2] << 8) | b[i + 3];
+    const end = i + 2 + len;
+    if (len < 2 || end > b.length) bad();
+    // APP0 stays only as the plain JFIF header.
+    if (marker === 0xe0 && String.fromCharCode(...b.subarray(i + 4, i + 9)) !== 'JFIF\0') bad();
     const isMetadata = (marker >= 0xe1 && marker <= 0xef) || marker === 0xfe;
     if (!isMetadata) keep.push(b.subarray(i, end));
     i = end;
   }
   if (b[i] !== 0xff || b[i + 1] !== 0xda) bad();
+  // After the image data starts: no metadata segment, and the file ends with
+  // the end-of-image marker.
+  for (let j = i + 2; j + 1 < b.length; j += 1) {
+    if (b[j] === 0xff && ((b[j + 1] >= 0xe0 && b[j + 1] <= 0xef) || b[j + 1] === 0xfe)) bad();
+  }
+  if (b[b.length - 2] !== 0xff || b[b.length - 1] !== 0xd9) bad();
   keep.push(b.subarray(i));
   const out = new Uint8Array(keep.reduce((n, p) => n + p.length, 0));
   let o = 0;
@@ -1349,11 +1453,10 @@ function init() {
   refreshNet();
   // Inside another page (the hosted copy forbids it by header; the offline
   // file cannot), the page refuses photos so no one can trick the user.
+  // The file inputs start disabled in the HTML and are enabled only here.
   try { state.framed = window.top !== window.self; } catch (_) { state.framed = true; }
-  if (state.framed) {
-    for (const k of ['front', 'back']) $(`file-${k}`).disabled = true;
-    showError(t('errFramed'));
-  }
+  if (state.framed) showError(t('errFramed'));
+  else for (const k of ['front', 'back']) $(`file-${k}`).disabled = false;
 }
 
 init();

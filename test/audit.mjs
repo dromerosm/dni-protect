@@ -104,6 +104,11 @@ const metas = [...html.matchAll(/<meta http-equiv="([^"]+)" content="([^"]*)"/gi
 check(metas.length === 1 && metas[0][1] === 'Content-Security-Policy', 'dist/index.html must have exactly one http-equiv meta, the CSP');
 check(metas[0] && metas[0][2] === expectedCsp, 'the meta CSP is not exactly the expected policy');
 check(metas[0] && html.indexOf(metas[0][0]) < html.search(/<script|<style|<link/i), 'the meta CSP does not come before every script, style and link');
+// The policy only counts if the browser applies it: a real element in the
+// <head>, not text inside a comment.
+const head = html.slice(0, html.indexOf('</head>'));
+check(!/<!--/.test(head), 'the <head> contains an HTML comment');
+check(metas[0] && head.includes(metas[0][0]), 'the meta CSP is not in the <head>');
 // _headers: blocks of "route" followed by indented "Name: value" lines.
 const routes = {};
 let route = null;
