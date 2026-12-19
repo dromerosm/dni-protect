@@ -635,6 +635,9 @@ test('only JPG, PNG and WebP are opened', async ({ page }) => {
   bmp.write('BM', 0); bmp.writeUInt32LE(bmp.length, 2); bmp.writeUInt32LE(0, 6); bmp.writeUInt32LE(54, 10); bmp.writeUInt32LE(40, 14);
   bmp.writeInt32LE(64, 18); bmp.writeInt32LE(64, 22); bmp.writeUInt16LE(1, 26); bmp.writeUInt16LE(24, 28);
   bmp.writeUInt32LE(0, 30); bmp.writeUInt32LE(64 * 64 * 3, 34);
+  bmp.writeUInt32LE(2835, 38); bmp.writeUInt32LE(2835, 42); bmp.writeUInt32LE(0, 46); bmp.writeUInt32LE(0, 50);
+  // The browser itself can open it, so only the page's own check refuses it.
+  expect(await page.evaluate(async (a) => { const b = await createImageBitmap(new Blob([new Uint8Array(a)])); return b.width; }, [...bmp])).toBe(64);
   await page.locator('#file-front').setInputFiles({ name: 'photo.jpg', mimeType: 'image/jpeg', buffer: bmp });
   await expect(page.locator('#error')).toContainText('no es una imagen');
   // A WebP card goes through (the file was made once by Chromium).
@@ -754,4 +757,37 @@ test('an angle that cannot be applied changes nothing', async ({ page }) => {
   await expect(page.locator('#fine')).toHaveValue(angle);
   const out = await colours(page, (await download(page, '#dl-front')).bytes);
   expect(out.red).toBe(0);
+});
+
+test('a drawn box is never lost when the picture changes', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#file-front').setInputFiles({ name: 'dni.jpg', mimeType: 'image/jpeg', buffer: await syntheticDni(page, 3) });
+  await expect(page.locator('#card-status')).toContainText('DNI 3.0');
+  await plainColours(page);
+  // Over the green control mark, at the card's top edge.
+  await drawBox(page, 0.14, 0.01, 0.33, 0.18);
+  expect((await colours(page, (await download(page, '#dl-front')).bytes)).green).toBe(0);
+  await page.locator('#whole').click();
+  const angle = await page.locator('#fine').inputValue();
+  for (const v of ['15', '-15', '20', angle]) {
+    await page.locator('#fine').fill(v);
+    expect((await colours(page, (await download(page, '#dl-front')).bytes)).green).toBe(0);
+    await page.locator('#whole').click();
+    expect((await colours(page, (await download(page, '#dl-front')).bytes)).green).toBe(0);
+    await page.locator('#whole').click();
+  }
+});
+
+test('downloads wait until a box being drawn is finished', async ({ page }) => {
+  await page.goto('/');
+  await load(page, 'front', 2);
+  await page.locator('#preview').scrollIntoViewIfNeeded();
+  const box = await page.locator('#preview').boundingBox();
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.3);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.6, { steps: 3 });
+  await expect(page.locator('#dl-front')).toBeDisabled();
+  await expect(page.locator('#dl-pdf')).toBeDisabled();
+  await page.mouse.up();
+  await expect(page.locator('#dl-front')).toBeEnabled();
 });

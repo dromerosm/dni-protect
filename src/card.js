@@ -435,25 +435,31 @@ const Card = (() => {
     const W = 1000; const H = W / CARD_RATIO;
     return V.apply(toPhoto(cornersOf(card.quad, card.flipped), W, H), u * W, v * H);
   }
-  // A polygon in the photo, mapped onto the card. The perspective has a
-  // horizon: points beyond it would map to the far side, so the polygon is
-  // first cut where the card plane is still well in front (5% of the
-  // card's own depth). The cut part can never show on the rectified card.
+  // A polygon in the photo, mapped onto the card. Only the part inside the
+  // card outline can show on the rectified card, so the polygon is first cut
+  // to that outline (a convex quadrilateral, Sutherland-Hodgman). Inside it
+  // the perspective is well defined: no point can flip to the far side.
   function toCardPolygon(card, pts) {
     const W = 1000; const H = W / CARD_RATIO;
     const M = V.perspective(cornersOf(card.quad, card.flipped), flatCorners(W, H));
-    const depth = (p) => M[6] * p.x + M[7] * p.y + M[8];
-    const c = card.quad.reduce((a, p) => ({ x: a.x + p.x / 4, y: a.y + p.y / 4 }), { x: 0, y: 0 });
-    const dc = depth(c);
-    const f = (p) => (depth(p) - 0.05 * dc) * Math.sign(dc);
-    const kept = [];
-    pts.forEach((a, i) => {
-      const b = pts[(i + 1) % pts.length];
-      const fa = f(a), fb = f(b);
-      if (fa >= 0) kept.push(a);
-      if ((fa >= 0) !== (fb >= 0)) { const t = fa / (fa - fb); kept.push({ x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) }); }
-    });
-    return kept.map((p) => { const q = V.apply(M, p.x, p.y); return { x: q.x / W, y: q.y / H }; });
+    const q = card.quad;
+    let area = 0;
+    for (let i = 0; i < 4; i += 1) area += q[i].x * q[(i + 1) % 4].y - q[(i + 1) % 4].x * q[i].y;
+    const sgn = Math.sign(area);
+    let poly = pts;
+    for (let e = 0; e < 4 && poly.length; e += 1) {
+      const a = q[e], b = q[(e + 1) % 4];
+      const side = (p) => sgn * ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x));
+      const out = [];
+      poly.forEach((p, k) => {
+        const n = poly[(k + 1) % poly.length];
+        const sp = side(p), sn = side(n);
+        if (sp >= 0) out.push(p);
+        if ((sp >= 0) !== (sn >= 0)) { const t = sp / (sp - sn); out.push({ x: p.x + t * (n.x - p.x), y: p.y + t * (n.y - p.y) }); }
+      });
+      poly = out;
+    }
+    return poly.map((p) => { const r = V.apply(M, p.x, p.y); return { x: r.x / W, y: r.y / H }; });
   }
 
   function toCard(card, x, y) {

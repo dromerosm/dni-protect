@@ -460,18 +460,26 @@ async function imageSize(file, kind) {
     if (tag === 'VP8X' && b.length >= 18) return { w: 1 + (b[12] | (b[13] << 8) | (b[14] << 16)), h: 1 + (b[15] | (b[16] << 8) | (b[17] << 16)) };
     return null;
   }
-  // JPEG: walk the segments to the first start-of-frame marker.
+  // JPEG: walk the segments to the first start-of-frame marker, reading
+  // the file in 64 KB blocks (fill bytes are skipped in memory).
+  let blockAt = -1, block = null;
+  const byte = async (at) => {
+    if (!block || at < blockAt || at >= blockAt + block.length) { blockAt = at; block = await read(at, 65536); }
+    return at < blockAt + block.length ? block[at - blockAt] : -1;
+  };
   let at = 2;
   for (let n = 0; n < 100000 && at + 4 <= file.size; n += 1) {
-    const b = await read(at, 9);
-    if (b[0] !== 0xff) return null;
-    const m = b[1];
-    if (m === 0xff) { at += 1; continue; }   // fill byte
+    if (await byte(at) !== 0xff) return null;
+    let m = await byte(at + 1);
+    while (m === 0xff) { at += 1; m = await byte(at + 1); }   // fill bytes
+    if (m < 0) return null;
+    const h = [];
+    for (let k = 2; k < 9; k += 1) h.push(await byte(at + k));
     if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) {
-      return b.length >= 9 ? { w: (b[7] << 8) | b[8], h: (b[5] << 8) | b[6] } : null;
+      return h[6] >= 0 ? { w: (h[5] << 8) | h[6], h: (h[3] << 8) | h[4] } : null;
     }
-    const len = (b[2] << 8) | b[3];
-    if (len < 2) return null;
+    const len = (h[0] << 8) | h[1];
+    if (h[1] < 0 || len < 2) return null;
     at += 2 + len;
   }
   return null;
@@ -549,7 +557,7 @@ async function readSide(key, file, gen) {
   const old = state.sides[key];
   // A box or corner being dragged on the photo that is being replaced is
   // dropped: it belongs to the old picture.
-  if (state.drag && state.drag.side === old) state.drag = null;
+  if (state.drag && state.drag.side === old) { state.drag = null; updateButtons(); }
   if (state.active === key) state.corner = null;
   state.sides[key] = n;
   if (old.bitmap) old.bitmap.close();
@@ -656,31 +664,11 @@ function frameOf(s, fine = s.fine) {
 // brings them back whole. All or nothing: if the new picture cannot be built
 // or a box cannot be placed on it, the side is left exactly as it was.
 function keepDrawn(s, change, msg = 'errRebuild') {
-  const saved = { rotation: s.rotation, useCard: s.useCard, card: s.card, rects: s.rects, base: s.base };
-  const before = frameOf(s);
-  // A box drawn on the whole photo is read in the frame it was drawn in
-  // (its own angle), not as the larger box it is shown as at another angle.
-  const drawn = s.rects.filter((r) => !r.field).map((r) => {
-    if (r.photo) return r.photo;
-    const f = before.card ? before : frameOf(s, r.deg);
-    return [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]].map(([u, v]) => f.toPix(u, v));
-  });
+  const saved = { rotation: s.rotation, fine: s.fine, useCard: s.useCard, card: s.card, rects: s.rects, base: s.base };
   try {
     change();
-    const after = frameOf(s);
-    const clip = (v) => Math.min(2, Math.max(-1, v));   // the picture is 0..1
-    const rects = drawn.map((photo) => {
-      const pts = after.fromPoly(photo);
-      // Wholly beyond the card's horizon: it cannot show on this picture.
-      if (!pts.length) return { x: 0, y: 0, w: 0, h: 0, deg: after.card ? 0 : s.fine, photo, hidden: true };
-      if (!pts.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y))) throw new Error('box');
-      const x0 = clip(Math.min(...pts.map((p) => p.x))), x1 = clip(Math.max(...pts.map((p) => p.x)));
-      const y0 = clip(Math.min(...pts.map((p) => p.y))), y1 = clip(Math.max(...pts.map((p) => p.y)));
-      return { x: x0, y: y0, w: x1 - x0, h: y1 - y0, deg: after.card ? 0 : s.fine, photo };
-    });
-    const ok = (v) => Number.isFinite(v);
-    if (drawn.some((ph) => !ph.every((p) => ok(p.x) && ok(p.y)))) throw new Error('box');
-    s.rects = rects;
+    s.rects = s.rects.filter((r) => !r.field).map((r) => ({ photo: r.photo }));
+    placeDrawn(s);
     buildBase(s);
     autoBoxes(s);
     return true;
@@ -688,6 +676,34 @@ function keepDrawn(s, change, msg = 'errRebuild') {
     Object.assign(s, saved);
     showError(t(msg));
     return false;
+  }
+}
+
+// The four photo corners of a box drawn on the current picture.
+function photoCorners(s, r) {
+  const f = frameOf(s);
+  return [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]].map(([u, v]) => f.toPix(u, v));
+}
+
+// Every box the user drew keeps the four photo corners it was drawn over,
+// and only those. Its place on the current picture is worked out from them
+// each time the picture changes (quarter turn, angle, corners, model, card or
+// whole photo), as the bounding box of where they land: it always covers at
+// least what it covered when drawn, never grows from one change to the next,
+// and comes back whole when its pixels come back into view. On the card,
+// only the part inside the card outline counts. Throws if a box cannot be
+// placed, so the caller can undo the change.
+function placeDrawn(s) {
+  const f = frameOf(s);
+  const clip = (v) => Math.min(2, Math.max(-1, v));   // the picture is 0..1
+  for (const r of s.rects) {
+    if (!r.photo) continue;
+    const pts = f.fromPoly(r.photo);
+    if (!pts.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y))) throw new Error('box');
+    if (!pts.length) { Object.assign(r, { x: 0, y: 0, w: 0, h: 0, deg: 0 }); continue; }   // outside the card
+    const x0 = clip(Math.min(...pts.map((p) => p.x))), x1 = clip(Math.max(...pts.map((p) => p.x)));
+    const y0 = clip(Math.min(...pts.map((p) => p.y))), y1 = clip(Math.max(...pts.map((p) => p.y)));
+    Object.assign(r, { x: x0, y: y0, w: x1 - x0, h: y1 - y0, deg: f.card ? 0 : s.fine });
   }
 }
 
@@ -915,12 +931,14 @@ function detectSkew(bitmap) {
 function setFine(s, deg) {
   const next = Math.max(-SKEW_RANGE, Math.min(SKEW_RANGE, Math.round(deg * 10) / 10));
   if (next === s.fine) { syncFine(); return; }   // same geometry: keep everything
-  const prev = { fine: s.fine, base: s.base };
+  const prev = { fine: s.fine, base: s.base, rects: s.rects };
   s.fine = next;
   try {
+    s.rects = s.rects.map((r) => ({ ...r }));
+    placeDrawn(s);
     buildBase(s);
   } catch (_) {
-    Object.assign(s, prev);   // the boxes follow s.fine: keep it with its picture
+    Object.assign(s, prev);   // boxes, angle and picture always go together
     showError(t('errRebuild'));
   }
   syncFine();
@@ -1150,7 +1168,9 @@ function updateButtons() {
   $('undo').disabled = !s.rects.length;
   $('clear').disabled = !s.rects.length;
   $('rotate').disabled = !s.base;
-  const busy = state.loading > 0;
+  // Not while a photo loads, or while a box or corner is being dragged: the
+  // file must be what the editor shows once the finger is lifted.
+  const busy = state.loading > 0 || !!state.drag || !!state.corner;
   $('dl-front').disabled = busy || !state.sides.front.base;
   $('dl-back').disabled = busy || !state.sides.back.base;
   $('dl-pdf').disabled = busy || (!state.sides.front.base && !state.sides.back.base);
@@ -1182,6 +1202,7 @@ function wireCanvas() {
       c.setPointerCapture(e.pointerId);
       // Keep the offset between finger and corner, so the corner does not jump.
       state.corner = { i: best, id: e.pointerId, dx: s.edit[best].x - p.x, dy: s.edit[best].y - p.y };
+      updateButtons();
       s.sel = best;
       redraw();
       return;
@@ -1191,6 +1212,7 @@ function wireCanvas() {
     c.setPointerCapture(e.pointerId);
     const p = pointerPos(e);
     state.drag = { x0: p.x, y0: p.y, x1: p.x, y1: p.y, side: s };
+    updateButtons();
   });
   c.addEventListener('pointermove', (e) => {
     const s = cur();
@@ -1209,7 +1231,7 @@ function wireCanvas() {
     redraw();
   });
   const end = () => {
-    if (state.corner) { state.corner = null; announceCorner(cur()); redraw(); return; }
+    if (state.corner) { state.corner = null; announceCorner(cur()); updateButtons(); redraw(); return; }
     if (!state.drag) return;
     const r = normRect(state.drag);
     const side = state.drag.side;
@@ -1217,7 +1239,11 @@ function wireCanvas() {
     // The box goes to the side it was drawn on, and only if that photo is
     // still the one loaded (a new photo replaces the side object).
     const live = side === state.sides.front || side === state.sides.back;
-    if (live && r.w > 0.004 && r.h > 0.004) side.rects.push({ x: r.x, y: r.y, w: r.w, h: r.h, deg: side.fine });
+    if (live && r.w > 0.004 && r.h > 0.004) {
+      const box = { x: r.x, y: r.y, w: r.w, h: r.h, deg: side.fine };
+      side.rects.push({ ...box, photo: photoCorners(side, box) });
+    }
+    updateButtons();
     redraw();
   };
   c.addEventListener('pointerup', end);
@@ -1398,7 +1424,7 @@ function save(blob, name) {
 // Both exports take everything they need (pictures, boxes, file name) before
 // the first wait, so an edit or a photo loaded meanwhile cannot mix in.
 async function exportPdf() {
-  if (state.loading) return;
+  if (state.loading || state.drag || state.corner) return;
   const t0 = performance.now();
   const name = fileName('', '.pdf');
   const canvases = ['front', 'back'].map((k) => state.sides[k]).filter((s) => s.base).map(renderSide);
@@ -1415,7 +1441,7 @@ async function exportPdf() {
 
 async function exportJpeg(key) {
   const s = state.sides[key];
-  if (state.loading || !s.base) return;
+  if (state.loading || state.drag || state.corner || !s.base) return;
   const t0 = performance.now();
   const name = fileName(t(key === 'front' ? 'sideFront' : 'sideBack'), '.jpg');
   const blob = await toJpeg(renderSide(s));
