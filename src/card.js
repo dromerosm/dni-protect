@@ -435,6 +435,27 @@ const Card = (() => {
     const W = 1000; const H = W / CARD_RATIO;
     return V.apply(toPhoto(cornersOf(card.quad, card.flipped), W, H), u * W, v * H);
   }
+  // A polygon in the photo, mapped onto the card. The perspective has a
+  // horizon: points beyond it would map to the far side, so the polygon is
+  // first cut where the card plane is still well in front (5% of the
+  // card's own depth). The cut part can never show on the rectified card.
+  function toCardPolygon(card, pts) {
+    const W = 1000; const H = W / CARD_RATIO;
+    const M = V.perspective(cornersOf(card.quad, card.flipped), flatCorners(W, H));
+    const depth = (p) => M[6] * p.x + M[7] * p.y + M[8];
+    const c = card.quad.reduce((a, p) => ({ x: a.x + p.x / 4, y: a.y + p.y / 4 }), { x: 0, y: 0 });
+    const dc = depth(c);
+    const f = (p) => (depth(p) - 0.05 * dc) * Math.sign(dc);
+    const kept = [];
+    pts.forEach((a, i) => {
+      const b = pts[(i + 1) % pts.length];
+      const fa = f(a), fb = f(b);
+      if (fa >= 0) kept.push(a);
+      if ((fa >= 0) !== (fb >= 0)) { const t = fa / (fa - fb); kept.push({ x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) }); }
+    });
+    return kept.map((p) => { const q = V.apply(M, p.x, p.y); return { x: q.x / W, y: q.y / H }; });
+  }
+
   function toCard(card, x, y) {
     const W = 1000; const H = W / CARD_RATIO;
     const q = V.apply(V.perspective(cornersOf(card.quad, card.flipped), flatCorners(W, H)), x, y);
@@ -454,5 +475,5 @@ const Card = (() => {
     });
   }
 
-  return { CARD_RATIO, find, judge, rectify, boxes, fromCard, toCard, defaultQuad, orderQuad, cornersOf, MODELS: Object.keys(LAYOUTS) };
+  return { CARD_RATIO, find, judge, rectify, boxes, fromCard, toCard, toCardPolygon, defaultQuad, orderQuad, cornersOf, MODELS: Object.keys(LAYOUTS) };
 })();

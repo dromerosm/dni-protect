@@ -630,21 +630,15 @@ test('a box being drawn stays on its side while the other side loads', async ({ 
 test('only JPG, PNG and WebP are opened', async ({ page }) => {
   await page.goto('/');
   // A valid BMP the browser could decode: refused by its first bytes.
-  const bmp = Buffer.alloc(70);
-  bmp.write('BM', 0); bmp.writeUInt32LE(70, 2); bmp.writeUInt32LE(54, 10); bmp.writeUInt32LE(40, 14);
-  bmp.writeInt32LE(4, 18); bmp.writeInt32LE(4, 22); bmp.writeUInt16LE(1, 26); bmp.writeUInt16LE(8, 28);
+  // A valid 64×64 BMP, large enough to pass every other check.
+  const bmp = Buffer.alloc(54 + 64 * 64 * 3, 0x80);
+  bmp.write('BM', 0); bmp.writeUInt32LE(bmp.length, 2); bmp.writeUInt32LE(0, 6); bmp.writeUInt32LE(54, 10); bmp.writeUInt32LE(40, 14);
+  bmp.writeInt32LE(64, 18); bmp.writeInt32LE(64, 22); bmp.writeUInt16LE(1, 26); bmp.writeUInt16LE(24, 28);
+  bmp.writeUInt32LE(0, 30); bmp.writeUInt32LE(64 * 64 * 3, 34);
   await page.locator('#file-front').setInputFiles({ name: 'photo.jpg', mimeType: 'image/jpeg', buffer: bmp });
   await expect(page.locator('#error')).toContainText('no es una imagen');
-  // A WebP card goes through, where the browser can write WebP.
-  const webp = await page.evaluate(async () => {
-    const c = document.createElement('canvas'); c.width = 1200; c.height = 800;
-    const x = c.getContext('2d'); x.fillStyle = '#ddd'; x.fillRect(0, 0, 1200, 800); x.fillStyle = '#ff0000'; x.fillRect(500, 300, 200, 200);
-    const b = await new Promise((r) => c.toBlob(r, 'image/webp', 0.9));
-    if (b.type !== 'image/webp') return null;
-    const u = new Uint8Array(await b.arrayBuffer()); let s = ''; for (const v of u) s += String.fromCharCode(v); return btoa(s);
-  });
-  if (!webp) return;   // WebKit cannot write WebP to make the test file
-  await page.locator('#file-front').setInputFiles({ name: 'card.webp', mimeType: 'image/webp', buffer: Buffer.from(webp, 'base64') });
+  // A WebP card goes through (the file was made once by Chromium).
+  await page.locator('#file-front').setInputFiles({ name: 'card.webp', mimeType: 'image/webp', buffer: await readFile('test/fixtures/card.webp') });
   await expect(page.locator('#hint-front')).toHaveText('card.webp');
   await expect(page.locator('#error')).toBeHidden();
   await wholePhoto(page);
@@ -707,4 +701,57 @@ test('a download keeps what was on screen when its button was pressed', async ({
     r.dispatchEvent(new Event('input', { bubbles: true }));
   })]);
   expect(d.suggestedFilename()).toMatch(/^DNI-hotel-sol-\d{4}-\d{2}\.pdf$/);
+});
+
+const greenPixels = (page) => page.evaluate(() => {
+  const c = document.getElementById('preview');
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  let n = 0;
+  for (let i = 0; i < d.length; i += 4) if (d[i] < 80 && d[i + 1] > 150 && d[i + 2] < 80) n += 1;
+  return n;
+});
+
+test('a new photo on the side being drawn on drops the box and shows the new photo', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#file-front').setInputFiles({ name: 'dni.jpg', mimeType: 'image/jpeg', buffer: await syntheticDni(page, 3) });
+  await expect(page.locator('#card-status')).toContainText('DNI 3.0');
+  await plainColours(page);
+  expect(await greenPixels(page)).toBeGreaterThan(100);
+  const next = await syntheticCard(page, 2);
+  await page.locator('#preview').scrollIntoViewIfNeeded();
+  const box = await page.locator('#preview').boundingBox();
+  await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5, { steps: 3 });
+  await page.locator('#file-front').setInputFiles({ name: 'other.jpg', mimeType: 'image/jpeg', buffer: next });
+  await expect(page.locator('#hint-front')).toHaveText('other.jpg');
+  // Before the finger is lifted, the editor already shows the new photo.
+  await expect.poll(() => greenPixels(page)).toBe(0);
+  await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.6, { steps: 3 });
+  await page.mouse.up();
+  const drawn = await page.evaluate(() => document.getElementById('undo').disabled);
+  expect(drawn).toBe(true);
+});
+
+test('an angle that cannot be applied changes nothing', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#file-front').setInputFiles({ name: 'dni.jpg', mimeType: 'image/jpeg', buffer: await syntheticDni(page, 3) });
+  await expect(page.locator('#card-status')).toContainText('DNI 3.0');
+  await plainColours(page);
+  await page.locator('#whole').click();
+  await drawBox(page, 0.02, 0.02, 0.98, 0.98);
+  const angle = await page.locator('#fine').inputValue();
+  // The next picture fails to build once.
+  await page.evaluate(() => {
+    const real = CanvasRenderingContext2D.prototype.drawImage;
+    CanvasRenderingContext2D.prototype.drawImage = function () {
+      CanvasRenderingContext2D.prototype.drawImage = real;
+      throw new Error('simulated failure');
+    };
+  });
+  await page.locator('#fine').fill('12');
+  await expect(page.locator('#error')).toContainText('No ha cambiado nada');
+  await expect(page.locator('#fine')).toHaveValue(angle);
+  const out = await colours(page, (await download(page, '#dl-front')).bytes);
+  expect(out.red).toBe(0);
 });

@@ -108,6 +108,7 @@ check(metas[0] && html.indexOf(metas[0][0]) < html.search(/<script|<style|<link/
 // <head>, not text inside a comment.
 const head = html.slice(0, html.indexOf('</head>'));
 check(!/<!--/.test(head), 'the <head> contains an HTML comment');
+check(!/<(template|noscript|textarea|xmp|iframe|svg|math)\b/i.test(head), 'the <head> contains an element whose content the browser does not apply');
 check(metas[0] && head.includes(metas[0][0]), 'the meta CSP is not in the <head>');
 // _headers: blocks of "route" followed by indented "Name: value" lines.
 const routes = {};

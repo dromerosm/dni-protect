@@ -48,7 +48,7 @@ const I18N = {
           'El CAN: 6 dígitos abajo a la derecha del anverso.',
           'El número de equipo (reverso).',
           'La zona de lectura mecánica del reverso: repite datos que ya se ven en el resto del documento.',
-          'Para un alquiler de coche, también el número de soporte (anverso).',
+          'Para un alquiler de coche, también el número de soporte. En el DNI 3.0 y 4.0 aparece dos veces en el anverso: junto a los demás datos y grabado en láser arriba a la derecha.',
         ],
         keep: ['Nombre y apellidos, sexo, número de DNI, nacionalidad, fecha de nacimiento y domicilio.', 'Para un hotel, también el número de soporte.'],
       },
@@ -127,7 +127,8 @@ const I18N = {
     formatsHelp: 'Formatos: JPG, PNG o WebP. Las fotos HEIC del iPhone no se admiten. En el iPhone, elegir la foto desde esta página suele entregarla ya como JPG; para las fotos que hagas a partir de ahora, Ajustes > Cámara > Formatos > Más compatible. En el Mac, abre la foto en Vista Previa y usa Archivo > Exportar como JPEG.',
     errPdf: 'Solo se aceptan imágenes JPG, PNG o WebP. Si tienes un PDF, haz una captura o expórtalo como imagen.',
     errFormat: 'Este archivo no es una imagen JPG, PNG o WebP que el navegador pueda abrir.',
-    errHeic: 'Las fotos HEIC no se admiten. Conviértela a JPG antes: en el Mac, ábrela en Vista Previa y usa Archivo > Exportar como JPEG. En el iPhone, elígela desde esta página, que suele recibirla ya como JPG.',
+    errHeic: 'Las fotos HEIC no se admiten. Conviértela a JPG antes: en el Mac, ábrela en Vista Previa y usa Archivo > Exportar como JPEG. En el iPhone, elígela desde esta página, que suele recibirla ya como JPG; si no, guárdala en la app Archivos, mantenla pulsada y elige Acciones rápidas > Convertir imagen > JPEG.',
+    errRebuild: 'No se ha podido rehacer la imagen. No ha cambiado nada.',
     errCorners: 'Esas esquinas no forman una tarjeta: muévelas hasta las cuatro esquinas de la tarjeta. Las cajas siguen como estaban.',
     errTooBig: 'La imagen es demasiado grande (máximo 40 MB y 50 megapíxeles).',
     errTooSmall: 'La imagen es demasiado pequeña para ver una tarjeta.',
@@ -175,7 +176,7 @@ const I18N = {
           'The CAN: 6 digits at the bottom right of the front.',
           'The equipment number (back).',
           'The machine-readable zone on the back: it repeats data that is already visible elsewhere.',
-          'For a car rental, also the support number (front).',
+          'For a car rental, also the support number. On the DNI 3.0 and 4.0 it appears twice on the front: next to the other details and laser-engraved at the top right.',
         ],
         keep: ['Name, sex, ID number, nationality, date of birth and address.', 'For a hotel, also the support number.'],
       },
@@ -254,7 +255,8 @@ const I18N = {
     formatsHelp: 'Formats: JPG, PNG or WebP. iPhone HEIC photos are not accepted. On the iPhone, choosing the photo from this page usually hands it over as JPG; for the photos you take from now on, Settings > Camera > Formats > Most Compatible. On a Mac, open the photo in Preview and use File > Export as JPEG.',
     errPdf: 'Only JPG, PNG or WebP images are accepted. If you have a PDF, take a screenshot or export it as an image.',
     errFormat: 'This file is not a JPG, PNG or WebP image your browser can open.',
-    errHeic: 'HEIC photos are not accepted. Convert it to JPG first: on a Mac, open it in Preview and use File > Export as JPEG. On the iPhone, choose it from this page, which usually receives it as JPG.',
+    errHeic: 'HEIC photos are not accepted. Convert it to JPG first: on a Mac, open it in Preview and use File > Export as JPEG. On the iPhone, choose it from this page, which usually receives it as JPG; if not, save it to the Files app, touch and hold it and choose Quick Actions > Convert Image > JPEG.',
+    errRebuild: 'Could not rebuild the picture. Nothing has changed.',
     errCorners: 'Those corners do not make a card: move them to the four corners of the card. The boxes stay as they were.',
     errTooBig: 'The image is too large (40 MB and 50 megapixels at most).',
     errTooSmall: 'The image is too small to show a card.',
@@ -334,7 +336,7 @@ const state = {
   corner: null,   // the corner being dragged: { i, dx, dy, id }
   blocked: 0,
   loading: 0,     // photos being read: downloads wait until they are done
-  framed: false,
+  framed: true,    // until init() has checked that the page is not inside another page
 };
 
 // ---------- i18n ----------
@@ -460,7 +462,7 @@ async function imageSize(file, kind) {
   }
   // JPEG: walk the segments to the first start-of-frame marker.
   let at = 2;
-  for (let n = 0; n < 1000 && at + 4 <= file.size; n += 1) {
+  for (let n = 0; n < 100000 && at + 4 <= file.size; n += 1) {
     const b = await read(at, 9);
     if (b[0] !== 0xff) return null;
     const m = b[1];
@@ -545,16 +547,21 @@ async function readSide(key, file, gen) {
   }
   if (!current()) { bmp.close(); return; }
   const old = state.sides[key];
+  // A box or corner being dragged on the photo that is being replaced is
+  // dropped: it belongs to the old picture.
+  if (state.drag && state.drag.side === old) state.drag = null;
+  if (state.active === key) state.corner = null;
   state.sides[key] = n;
   if (old.bitmap) old.bitmap.close();
-  if (state.active === key) state.corner = null;
   $(`hint-${key}`).textContent = file.name;
   $(`drop-${key}`).classList.add('loaded');
   showTiming(performance.now() - tLoad);  // decode + find + rotate + scale + grayscale
   for (const id of ['editor', 'mark', 'export']) $(id).hidden = false;
-  // Not while a box or a corner is being dragged: it stays on its own side.
+  // Not while a box or a corner is being dragged on the other side: it stays
+  // there. The side just loaded is repainted before downloads are enabled.
   if (state.drag || state.corner) updateButtons();
   else setActive(key);
+  if (state.active === key) redraw();
 }
 
 function wireDrop(key) {
@@ -601,26 +608,30 @@ function buildBase(s) {
 // turns and the straightening angle, scaled to MAX_SIDE. Straightening by a
 // small angle would leave white wedges in the corners, so the photo is zoomed
 // just enough to cover the frame (a 2° turn crops about 3%).
-function wholeGeometry(s) {
+function wholeGeometry(s, fine = s.fine) {
   const w0 = s.bitmap.width;
   const h0 = s.bitmap.height;
   const swap = s.rotation % 180 !== 0;
   const k = Math.min(1, MAX_SIDE / Math.max(w0, h0));
   const W = Math.max(1, Math.round((swap ? h0 : w0) * k));
   const H = Math.max(1, Math.round((swap ? w0 : h0) * k));
-  return { w0, h0, W, H, k, cover: coverScale(W, H, s.fine), theta: ((s.rotation + s.fine) * Math.PI) / 180 };
+  return { w0, h0, W, H, k, cover: coverScale(W, H, fine), theta: ((s.rotation + fine) * Math.PI) / 180 };
 }
 
 // What the editor shows (fractions of the picture) and the photo copy the
 // card is found in (pixels of s.pix), in both directions. Boxes the user drew
 // go through the photo whenever the picture changes (quarter turn, corners,
 // model, way up, card or whole photo), so they keep covering the same spot.
-function frameOf(s) {
+function frameOf(s, fine = s.fine) {
   if (s.useCard && s.card) {
     const card = s.card;   // this card, not whatever s.card becomes later
-    return { toPix: (u, v) => Card.fromCard(card, u, v), fromPix: (x, y) => Card.toCard(card, x, y), card: true };
+    return {
+      toPix: (u, v) => Card.fromCard(card, u, v),
+      fromPoly: (pts) => Card.toCardPolygon(card, pts),
+      card: true,
+    };
   }
-  const g = wholeGeometry(s);
+  const g = wholeGeometry(s, fine);
   const kx = s.pix.w / g.w0, ky = s.pix.h / g.h0;
   const c = Math.cos(g.theta), sn = Math.sin(g.theta);
   const m = g.cover * g.k;
@@ -629,10 +640,10 @@ function frameOf(s) {
       const px = u * g.W - g.W / 2, py = v * g.H - g.H / 2;
       return { x: ((px * c + py * sn) / m + g.w0 / 2) * kx, y: ((-px * sn + py * c) / m + g.h0 / 2) * ky };
     },
-    fromPix: (x, y) => {
+    fromPoly: (pts) => pts.map(({ x, y }) => {
       const qx = x / kx - g.w0 / 2, qy = y / ky - g.h0 / 2;
       return { x: ((qx * c - qy * sn) * m + g.W / 2) / g.W, y: ((qx * sn + qy * c) * m + g.H / 2) / g.H };
-    },
+    }),
     card: false,
   };
 }
@@ -644,34 +655,38 @@ function frameOf(s) {
 // it grow. Boxes are not cut at the picture's edge, so moving a corner back
 // brings them back whole. All or nothing: if the new picture cannot be built
 // or a box cannot be placed on it, the side is left exactly as it was.
-function keepDrawn(s, change) {
-  const W = s.base ? s.base.width : 1, H = s.base ? s.base.height : 1;
+function keepDrawn(s, change, msg = 'errRebuild') {
   const saved = { rotation: s.rotation, useCard: s.useCard, card: s.card, rects: s.rects, base: s.base };
   const before = frameOf(s);
+  // A box drawn on the whole photo is read in the frame it was drawn in
+  // (its own angle), not as the larger box it is shown as at another angle.
   const drawn = s.rects.filter((r) => !r.field).map((r) => {
     if (r.photo) return r.photo;
-    const p = before.card ? r : placeRect(s, r, W, H);
-    return [[p.x, p.y], [p.x + p.w, p.y], [p.x + p.w, p.y + p.h], [p.x, p.y + p.h]].map(([u, v]) => before.toPix(u, v));
+    const f = before.card ? before : frameOf(s, r.deg);
+    return [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]].map(([u, v]) => f.toPix(u, v));
   });
   try {
     change();
     const after = frameOf(s);
+    const clip = (v) => Math.min(2, Math.max(-1, v));   // the picture is 0..1
     const rects = drawn.map((photo) => {
-      const pts = photo.map((p) => after.fromPix(p.x, p.y));
-      const x0 = Math.min(...pts.map((p) => p.x)), x1 = Math.max(...pts.map((p) => p.x));
-      const y0 = Math.min(...pts.map((p) => p.y)), y1 = Math.max(...pts.map((p) => p.y));
+      const pts = after.fromPoly(photo);
+      // Wholly beyond the card's horizon: it cannot show on this picture.
+      if (!pts.length) return { x: 0, y: 0, w: 0, h: 0, deg: after.card ? 0 : s.fine, photo, hidden: true };
+      if (!pts.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y))) throw new Error('box');
+      const x0 = clip(Math.min(...pts.map((p) => p.x))), x1 = clip(Math.max(...pts.map((p) => p.x)));
+      const y0 = clip(Math.min(...pts.map((p) => p.y))), y1 = clip(Math.max(...pts.map((p) => p.y)));
       return { x: x0, y: y0, w: x1 - x0, h: y1 - y0, deg: after.card ? 0 : s.fine, photo };
     });
-    const ok = (v) => Number.isFinite(v) && Math.abs(v) < 1e4;
-    if (drawn.some((ph) => !ph.every((p) => ok(p.x) && ok(p.y)))
-      || rects.some((r) => ![r.x, r.y, r.w, r.h].every(ok) || r.w <= 0 || r.h <= 0)) throw new Error('box');
+    const ok = (v) => Number.isFinite(v);
+    if (drawn.some((ph) => !ph.every((p) => ok(p.x) && ok(p.y)))) throw new Error('box');
     s.rects = rects;
     buildBase(s);
     autoBoxes(s);
     return true;
   } catch (_) {
     Object.assign(s, saved);
-    showError(t('errCorners'));
+    showError(t(msg));
     return false;
   }
 }
@@ -746,11 +761,11 @@ function autoBoxes(s) {
 
 // Starts the card again from new corners or a new model choice. Boxes the
 // user drew keep covering the same spot of the photo.
-function rejudge(s, quad) {
+function rejudge(s, quad, msg) {
   return keepDrawn(s, () => {
     s.card = Card.judge(s.pix, Card.orderQuad(quad), s.key, s.choice);
     s.useCard = true;
-  });
+  }, msg);
 }
 
 function cardStatus(s) {
@@ -900,8 +915,14 @@ function detectSkew(bitmap) {
 function setFine(s, deg) {
   const next = Math.max(-SKEW_RANGE, Math.min(SKEW_RANGE, Math.round(deg * 10) / 10));
   if (next === s.fine) { syncFine(); return; }   // same geometry: keep everything
+  const prev = { fine: s.fine, base: s.base };
   s.fine = next;
-  buildBase(s);
+  try {
+    buildBase(s);
+  } catch (_) {
+    Object.assign(s, prev);   // the boxes follow s.fine: keep it with its picture
+    showError(t('errRebuild'));
+  }
   syncFine();
   redraw();
 }
@@ -1097,7 +1118,7 @@ function finishCorners() {
   if (!goodQuad(s, q)) { showError(t('errCorners')); redraw(); return; }
   s.edit = null;
   state.corner = null;
-  if (!rejudge(s, q)) s.edit = q;
+  if (!rejudge(s, q, 'errCorners')) s.edit = q;
   else showError('');
   redraw();
   $('corners').focus({ preventScroll: true });
@@ -1272,32 +1293,36 @@ async function toJpeg(canvas) {
 // carries no metadata in any browser. APP0 (JFIF) only says how to read the
 // pixels, so it stays.
 function stripJpegMetadata(b) {
-  // Anything other than a well-formed JPEG up to its image data is refused,
-  // rather than passed on unchecked.
+  // Anything other than a well-formed JPEG is refused, rather than passed on
+  // unchecked. Segments are walked by their lengths, scans by their markers.
   const bad = () => { throw new Error(t('errExport')); };
+  const len = (i) => (b[i + 2] << 8) | b[i + 3];
+  // APP1-APP15, comments, and any APP0 other than the bare 16-byte JFIF
+  // header (an APP0 extension can carry a thumbnail).
+  const isMeta = (i) => {
+    const m = b[i + 1];
+    if (m === 0xfe || (m >= 0xe1 && m <= 0xef)) return true;
+    return m === 0xe0 && !(len(i) === 16 && String.fromCharCode(...b.subarray(i + 4, i + 9)) === 'JFIF\0');
+  };
   if (b[0] !== 0xff || b[1] !== 0xd8) bad();
   const keep = [b.subarray(0, 2)];
   let i = 2;
-  while (i + 4 <= b.length && b[i] === 0xff) {
-    const marker = b[i + 1];
-    if (marker === 0xda) break; // start of scan: the rest is image data
-    const len = (b[i + 2] << 8) | b[i + 3];
-    const end = i + 2 + len;
-    if (len < 2 || end > b.length) bad();
-    // APP0 stays only as the plain JFIF header.
-    if (marker === 0xe0 && String.fromCharCode(...b.subarray(i + 4, i + 9)) !== 'JFIF\0') bad();
-    const isMetadata = (marker >= 0xe1 && marker <= 0xef) || marker === 0xfe;
-    if (!isMetadata) keep.push(b.subarray(i, end));
+  let start = 2;     // first byte not yet copied or dropped
+  let inScan = false;
+  while (i + 1 < b.length) {
+    if (b[i] !== 0xff) { if (!inScan) bad(); i += 1; continue; }
+    const m = b[i + 1];
+    if (m === 0xff) { i += 1; continue; }                                   // fill byte
+    if (inScan && (m === 0x00 || (m >= 0xd0 && m <= 0xd7))) { i += 2; continue; }   // data, restart
+    if (m === 0xd9) { keep.push(b.subarray(start, i + 2)); start = -1; break; }      // end of image
+    if (m === 0x00 || (m >= 0xd0 && m <= 0xd8) || m === 0x01) bad();
+    if (i + 4 > b.length || len(i) < 2 || i + 2 + len(i) > b.length) bad();
+    const end = i + 2 + len(i);
+    if (isMeta(i)) { keep.push(b.subarray(start, i)); start = end; }
+    inScan = m === 0xda;
     i = end;
   }
-  if (b[i] !== 0xff || b[i + 1] !== 0xda) bad();
-  // After the image data starts: no metadata segment, and the file ends with
-  // the end-of-image marker.
-  for (let j = i + 2; j + 1 < b.length; j += 1) {
-    if (b[j] === 0xff && ((b[j + 1] >= 0xe0 && b[j + 1] <= 0xef) || b[j + 1] === 0xfe)) bad();
-  }
-  if (b[b.length - 2] !== 0xff || b[b.length - 1] !== 0xd9) bad();
-  keep.push(b.subarray(i));
+  if (start !== -1) bad();   // no end-of-image marker; anything after it is dropped
   const out = new Uint8Array(keep.reduce((n, p) => n + p.length, 0));
   let o = 0;
   for (const p of keep) { out.set(p, o); o += p.length; }
@@ -1428,8 +1453,9 @@ function init() {
   });
   $('model').addEventListener('change', (e) => {
     const s = cur();
+    const prev = s.choice;
     s.choice = e.target.value;
-    if (s.card && s.useCard) rejudge(s, s.card.quad);
+    if (s.card && s.useCard && !rejudge(s, s.card.quad)) { s.choice = prev; e.target.value = prev; }
     redraw();
   });
   $('fine').addEventListener('input', (e) => { if (cur().bitmap) setFine(cur(), Number(e.target.value)); });
